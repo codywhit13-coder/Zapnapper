@@ -1,0 +1,34 @@
+# Sends the latest saved version to the PUBLIC GitHub copy.
+# HANDOFF.md (private notes) and the real email address are left out.
+# Never push "main" itself: its history contains both.
+param([string]$Message = 'Update')
+$ErrorActionPreference = 'Stop'
+$private = @('HANDOFF.md')
+$name = 'codywhit13-coder'
+$email = '266902069+codywhit13-coder@users.noreply.github.com'
+Set-Location $PSScriptRoot
+if (git status --porcelain) { 'Save your changes in Git first.'; exit 1 }
+
+# Build the public file list in a separate index, so the working files are not touched.
+$env:GIT_INDEX_FILE = Join-Path (git rev-parse --absolute-git-dir) 'public-index'
+git read-tree main
+foreach ($file in $private) { git rm --cached --quiet --ignore-unmatch -- $file }
+$tree = git write-tree
+Remove-Item $env:GIT_INDEX_FILE
+Remove-Item Env:GIT_INDEX_FILE
+
+foreach ($file in $private) { if (git ls-tree -r --name-only $tree -- $file) { "STOPPED: $file would have been published."; exit 1 } }
+$leaks = git grep -nIP '[A-Za-z0-9._-]+@(?!users\.noreply|anthropic\.com)[A-Za-z0-9.-]+\.[a-z]{2,}|BEGIN [A-Z ]*PRIVATE KEY|C:[\\/]+Users' $tree -- . ':!publish.ps1'
+if ($LASTEXITCODE -gt 1) { 'STOPPED: the check for private details did not work.'; exit 1 }
+if ($leaks) { 'STOPPED: private details found:'; $leaks; exit 1 }
+
+$env:GIT_AUTHOR_NAME = $env:GIT_COMMITTER_NAME = $name
+$env:GIT_AUTHOR_EMAIL = $env:GIT_COMMITTER_EMAIL = $email
+$parent = git for-each-ref --format='%(objectname)' refs/heads/public
+if ($parent -and (git rev-parse "$parent^{tree}") -eq $tree) { 'No changes to add.' }
+else {
+    $text = "$Message`n`nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
+    if ($parent) { $commit = git commit-tree $tree -p $parent -m $text } else { $commit = git commit-tree $tree -m $text }
+    git update-ref refs/heads/public $commit
+}
+if (git remote) { git push origin public:main } else { 'Prepared locally; no online copy is connected yet.' }

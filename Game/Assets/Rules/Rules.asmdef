@@ -1,0 +1,7 @@
+{
+    "name": "Runner.Rules",
+    "rootNamespace": "Runner.Rules",
+    "references": [],
+    "autoReferenced": true,
+    "noEngineReferences": true
+}

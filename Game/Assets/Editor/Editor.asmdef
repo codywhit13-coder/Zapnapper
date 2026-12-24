@@ -1,0 +1,6 @@
+{
+    "name": "Runner.Editor",
+    "references": [ "Runner.Rules" ],
+    "includePlatforms": [ "Editor" ],
+    "autoReferenced": true
+}

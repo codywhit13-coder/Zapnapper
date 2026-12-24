@@ -1,0 +1,66 @@
+# ============================================================
+#  ALL TUNING NUMBERS LIVE HERE
+#  Lines starting with # are notes. Whole numbers only.
+#  Mm = millimetres (1000 = 1 metre).  Ms = milliseconds (1000 = 1 second).
+# ============================================================
+
+# --- Name (change it here and nowhere else) ---
+GameName = Zapnapper
+
+# Apple's permanent ID for the app. Choose it before the first App Store
+# upload; it can never be changed after that.
+BundleId = com.example.zapnapper
+
+# --- Lanes and speed ---
+LaneWidthMm = 2500
+StartSpeedMmPerSec = 10000
+TopSpeedMmPerSec = 20000
+TopSpeedAtMetres = 2000
+
+# --- Moves ---
+LaneChangeMs = 150
+JumpMs = 650
+JumpHeightMm = 2000
+SlideMs = 600
+
+# --- Forgiveness ---
+# An early swipe is remembered this long.
+EarlySwipeMs = 150
+# You can still jump this long after running off an edge.
+LateJumpMs = 100
+# Landing this close to the far edge of a gap still counts.
+LandingForgivenessMm = 400
+
+# --- Corners ---
+# The turn swipe starts counting this long before the corner...
+TurnWindowMs = 450
+# ...and still counts until this far into the corner platform.
+TurnLateMm = 5000
+
+# --- Stumbles ---
+StumbleMs = 8000
+# Hit an obstacle within this distance of its middle = head-on crash.
+# Further out than this = a clip, which is only a stumble.
+HeadOnHalfWidthMm = 700
+
+# --- Sizes used for hits (a little smaller than what you see) ---
+PlayerHalfWidthMm = 350
+ObstacleHalfWidthMm = 1000
+LowObstacleHeightMm = 700
+ThinObstacleLengthMm = 600
+BlockMinLengthMm = 2000
+BlockMaxLengthMm = 6000
+
+# --- Course layout ---
+FirstObstacleMs = 3000
+# Time between rows of obstacles, at the start and at top speed.
+RowSpacingStartMs = 1500
+RowSpacingTopMs = 950
+# Clear running after every corner, so nothing is hidden around it.
+ClearAfterCornerMs = 1700
+ClearBeforeCornerMs = 1000
+# How long you are over a gap.
+GapMs = 350
+GapPercent = 18
+MinLegMetres = 90
+MaxLegMetres = 220

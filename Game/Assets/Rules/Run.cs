@@ -1,0 +1,387 @@
+using System;
+using System.Collections.Generic;
+
+namespace Runner.Rules
+{
+    public enum Swipe { Left = 0, Right = 1, Up = 2, Down = 3 }
+
+    public enum RunEnd { None = 0, Crashed, FellInGap, MissedTurn, CaughtByCloud }
+
+    /// <summary>Things that happened in the last step, for sound, vibration and animation.</summary>
+    [Flags]
+    public enum StepEvents
+    {
+        None = 0,
+        LaneChanged = 1,
+        EdgeOfPath = 2,
+        Jumped = 4,
+        Landed = 8,
+        Slid = 16,
+        TurnAccepted = 32,
+        Stumbled = 64,
+        Ended = 128
+    }
+
+    public struct RecordedSwipe
+    {
+        public int Step;
+        public Swipe Swipe;
+    }
+
+    /// <summary>
+    /// One attempt. Call Input() for each swipe and Step() sixty times a second.
+    /// Contains no graphics and no decimals, so any device gets the same result.
+    /// </summary>
+    public sealed class Run
+    {
+        private const int Fps = Settings.StepsPerSecond;
+
+        private readonly Settings _s;
+        private readonly List<RecordedSwipe> _swipes = new List<RecordedSwipe>();
+        private readonly List<Swipe> _pending = new List<Swipe>();
+
+        private long _pos;              // distance in 1/60 mm, so a step adds exactly "speed"
+        private long _side;             // sideways position in mm x LaneChangeSteps
+        private int _jumpTick = -1;
+        private int _slideTick = -1;
+        private int _jumpMemory;
+        private int _slideMemory;
+        private int _turnMemory;
+        private int _stepsPastEdge;
+        private int _forgivenGap = -1;
+        private int _rowCursor;         // first row not yet fully behind us
+        private int _hitRow = -1;       // obstacle we already bounced off
+        private int _hitSlot;
+
+        public readonly ulong Seed;
+        public readonly Course Course;
+
+        public int StepNumber { get; private set; }
+        public int TargetLane { get; private set; }
+        public int StumbleStepsLeft { get; private set; }
+        public bool TurnReady { get; private set; }
+        public RunEnd End { get; private set; }
+        public StepEvents Events { get; private set; }
+
+        public long PositionMm { get { return _pos / Fps; } }
+        public int Metres { get { return (int)(_pos / Fps / 1000); } }
+        public int Score { get { return Metres; } }
+        public int SideMm { get { return (int)(_side / _s.LaneChangeSteps); } }
+        public int HeightMm { get { return _jumpTick < 0 ? 0 : _s.JumpHeightAt(_jumpTick); } }
+        public bool InAir { get { return _jumpTick >= 0; } }
+        public bool Sliding { get { return _slideTick >= 0; } }
+        public int StepsPastEdge { get { return _stepsPastEdge; } }
+        public int SpeedMmPerSec { get { return _s.SpeedAt(PositionMm); } }
+        public int NextRowIndex { get { return _rowCursor; } }
+        public IList<RecordedSwipe> Swipes { get { return _swipes; } }
+
+        public Run(ulong seed, Settings settings)
+        {
+            _s = settings;
+            Seed = seed;
+            Course = new Course(seed, settings);
+        }
+
+        /// <summary>Record a swipe. It takes effect on the next step.</summary>
+        public void Input(Swipe swipe)
+        {
+            if (End != RunEnd.None) return;
+            RecordedSwipe r;
+            r.Step = StepNumber + 1;
+            r.Swipe = swipe;
+            _swipes.Add(r);
+            _pending.Add(swipe);
+        }
+
+        public void Step()
+        {
+            if (End != RunEnd.None) return;
+            Events = StepEvents.None;
+            StepNumber++;
+
+            for (int i = 0; i < _pending.Count; i++) Apply(_pending[i]);
+            _pending.Clear();
+
+            long before = PositionMm;
+            int sideBefore = SideMm;
+            _pos += _s.SpeedAt(before);
+            MoveSideways();
+            bool landed = AdvanceJumpAndSlide();
+            SkipPassedRows();
+
+            CheckCorner();
+            CheckGap(landed);
+            UseRememberedSwipes();
+            CheckObstacles(before, sideBefore);
+
+            if (StumbleStepsLeft > 0) StumbleStepsLeft--;
+            if (_jumpMemory > 0) _jumpMemory--;
+            if (_slideMemory > 0) _slideMemory--;
+            if (_turnMemory > 0) _turnMemory--;
+        }
+
+        // ---------------------------------------------------------- swipes
+
+        private void Apply(Swipe swipe)
+        {
+            switch (swipe)
+            {
+                case Swipe.Left: Sideways(-1); break;
+                case Swipe.Right: Sideways(1); break;
+                case Swipe.Up:
+                    _slideMemory = 0;
+                    if (InAir) _jumpMemory = _s.EarlySwipeSteps; else StartJump();
+                    break;
+                case Swipe.Down:
+                    _jumpMemory = 0;
+                    if (InAir) _slideMemory = _s.EarlySwipeSteps; else StartSlide();
+                    break;
+            }
+        }
+
+        private void Sideways(int direction)
+        {
+            Row corner = NextRowIfCorner();
+            bool matches = corner != null && !TurnReady && corner.TurnDirection == direction;
+            if (matches && InTurnWindow(corner))
+            {
+                AcceptTurn();
+                return;
+            }
+            // Too early for the corner: move a lane as usual, but remember it as a turn too.
+            if (matches) _turnMemory = _s.EarlySwipeSteps;
+
+            int lane = TargetLane + direction;
+            if (lane < -1 || lane > 1)
+            {
+                Events |= StepEvents.EdgeOfPath;
+                return;
+            }
+            TargetLane = lane;
+            Events |= StepEvents.LaneChanged;
+        }
+
+        private void StartJump()
+        {
+            _jumpMemory = 0;
+            _slideTick = -1;
+            _jumpTick = 0;
+            _stepsPastEdge = 0;
+            Events |= StepEvents.Jumped;
+        }
+
+        private void StartSlide()
+        {
+            _slideMemory = 0;
+            _slideTick = 0;
+            Events |= StepEvents.Slid;
+        }
+
+        private void AcceptTurn()
+        {
+            _turnMemory = 0;
+            TurnReady = true;
+            Events |= StepEvents.TurnAccepted;
+        }
+
+        private void UseRememberedSwipes()
+        {
+            if (End != RunEnd.None || InAir) return;
+            if (_jumpMemory > 0) StartJump();
+            else if (_slideMemory > 0) StartSlide();
+        }
+
+        // -------------------------------------------------------- movement
+
+        private void MoveSideways()
+        {
+            long target = (long)TargetLane * _s.LaneWidthMm * _s.LaneChangeSteps;
+            if (_side < target) _side = Math.Min(target, _side + _s.LaneWidthMm);
+            else if (_side > target) _side = Math.Max(target, _side - _s.LaneWidthMm);
+        }
+
+        private bool AdvanceJumpAndSlide()
+        {
+            bool landed = false;
+            if (_jumpTick >= 0 && ++_jumpTick >= _s.JumpSteps)
+            {
+                _jumpTick = -1;
+                landed = true;
+                Events |= StepEvents.Landed;
+            }
+            if (_slideTick >= 0 && ++_slideTick >= _s.SlideSteps && !UnderHighObstacle())
+                _slideTick = -1;
+            return landed;
+        }
+
+        // ---------------------------------------------------- course checks
+
+        private void SkipPassedRows()
+        {
+            while (Course[_rowCursor].EndMm <= PositionMm)
+            {
+                Row row = Course[_rowCursor];
+                if (row.Kind == RowKind.Corner)
+                {
+                    // A corner is only finished if it was turned; CheckCorner ends the run otherwise.
+                    TurnReady = false;
+                    _turnMemory = 0;
+                }
+                _rowCursor++;
+            }
+        }
+
+        private Row NextRowIfCorner()
+        {
+            Row row = Course[_rowCursor];
+            return row.Kind == RowKind.Corner ? row : null;
+        }
+
+        private bool InTurnWindow(Row corner)
+        {
+            long open = corner.StartMm - (long)SpeedMmPerSec * _s.TurnWindowMs / 1000;
+            return PositionMm >= open && PositionMm <= corner.StartMm + _s.TurnLateMm;
+        }
+
+        private void CheckCorner()
+        {
+            Row corner = NextRowIfCorner();
+            if (corner == null || TurnReady) return;
+            if (_turnMemory > 0 && InTurnWindow(corner)) AcceptTurn();
+            else if (PositionMm > corner.StartMm + _s.TurnLateMm) Finish(RunEnd.MissedTurn);
+        }
+
+        private void CheckGap(bool landed)
+        {
+            if (End != RunEnd.None) return;
+            Row row = Course[_rowCursor];
+            bool overGap = !InAir && row.Kind == RowKind.Gap && row.Index != _forgivenGap
+                           && PositionMm >= row.StartMm;
+            if (!overGap)
+            {
+                _stepsPastEdge = 0;
+                return;
+            }
+            if (landed)
+            {
+                if (row.EndMm - PositionMm <= _s.LandingForgivenessMm) _forgivenGap = row.Index;
+                else Finish(RunEnd.FellInGap);
+                return;
+            }
+            if (++_stepsPastEdge > _s.LateJumpSteps) Finish(RunEnd.FellInGap);
+        }
+
+        private bool UnderHighObstacle()
+        {
+            Row row = Course[_rowCursor];
+            if (row.Kind != RowKind.Obstacles) return false;
+            for (int slot = 0; slot < 3; slot++)
+                if (row.Hazards[slot] == Hazard.High && Alongside(row, slot, PositionMm) && TouchesSide(slot, SideMm))
+                    return true;
+            return false;
+        }
+
+        // -------------------------------------------------------- obstacles
+
+        private static bool Alongside(Row row, int slot, long mm)
+        {
+            return mm >= row.StartMm && mm < row.StartMm + row.LengthsMm[slot];
+        }
+
+        private int CentreOf(int slot) { return (slot - 1) * _s.LaneWidthMm; }
+
+        private bool TouchesSide(int slot, int sideMm)
+        {
+            return Math.Abs(sideMm - CentreOf(slot)) < _s.ObstacleHalfWidthMm + _s.PlayerHalfWidthMm;
+        }
+
+        private bool Clears(Hazard hazard)
+        {
+            switch (hazard)
+            {
+                case Hazard.None: return true;
+                case Hazard.Low: return InAir && HeightMm >= _s.LowObstacleHeightMm;
+                case Hazard.High: return Sliding && !InAir;
+                default: return false;
+            }
+        }
+
+        private void CheckObstacles(long before, int sideBefore)
+        {
+            if (End != RunEnd.None) return;
+            Row row = Course[_rowCursor];
+            if (row.Kind != RowKind.Obstacles || PositionMm < row.StartMm) return;
+
+            // Once clear of an obstacle we bounced off, it can hit us again.
+            if (_hitRow == row.Index && !TouchesSide(_hitSlot, SideMm)) _hitRow = -1;
+
+            for (int slot = 0; slot < 3; slot++)
+            {
+                if (_hitRow == row.Index && _hitSlot == slot) continue;
+                if (!Alongside(row, slot, PositionMm) || !TouchesSide(slot, SideMm)) continue;
+                if (Clears(row.Hazards[slot])) continue;
+
+                int offset = SideMm - CentreOf(slot);
+                int away = offset < 0 ? -1 : offset > 0 ? 1 : 0;
+
+                if (before < row.StartMm)
+                {
+                    // Reached its front face this step.
+                    if (Math.Abs(offset) <= _s.HeadOnHalfWidthMm || !LaneIsOpen(row, slot + away))
+                    {
+                        Finish(RunEnd.Crashed);
+                        return;
+                    }
+                    Stumble(row, slot, slot - 1 + away);
+                }
+                else if (!TouchesSide(slot, sideBefore))
+                {
+                    // Moved sideways into it: bounce back where we came from.
+                    Stumble(row, slot, slot - 1 + away);
+                }
+                else
+                {
+                    // Came down on top of it, or stood up under it: trip, but keep going.
+                    Stumble(row, slot, TargetLane);
+                }
+                return;
+            }
+        }
+
+        private bool LaneIsOpen(Row row, int slot)
+        {
+            return slot >= 0 && slot <= 2 && (!Alongside(row, slot, PositionMm) || Clears(row.Hazards[slot]));
+        }
+
+        private void Stumble(Row row, int slot, int laneAfter)
+        {
+            Events |= StepEvents.Stumbled;
+            TargetLane = laneAfter;
+            _hitRow = row.Index;
+            _hitSlot = slot;
+            if (StumbleStepsLeft > 0) Finish(RunEnd.CaughtByCloud);
+            else StumbleStepsLeft = _s.StumbleSteps + 1;    // +1: this step counts one down
+        }
+
+        private void Finish(RunEnd reason)
+        {
+            End = reason;
+            Events |= StepEvents.Ended;
+        }
+
+        /// <summary>Fingerprint of the exact state, used to prove two devices agree.</summary>
+        public ulong StateHash()
+        {
+            unchecked
+            {
+                ulong h = 14695981039346656037UL;
+                long[] parts = {
+                    StepNumber, _pos, _side, TargetLane, _jumpTick, _slideTick, _jumpMemory, _slideMemory,
+                    _turnMemory, _stepsPastEdge, _rowCursor, _forgivenGap, _hitRow, _hitSlot, StumbleStepsLeft, TurnReady ? 1 : 0, (int)End
+                };
+                for (int i = 0; i < parts.Length; i++) h = (h ^ (ulong)parts[i]) * 1099511628211UL;
+                return h;
+            }
+        }
+    }
+}

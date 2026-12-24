@@ -1,0 +1,6 @@
+{
+    "name": "Runner.Game",
+    "rootNamespace": "Runner.Game",
+    "references": [ "Runner.Rules", "UnityEngine.UI" ],
+    "autoReferenced": true
+}

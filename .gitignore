@@ -1,0 +1,19 @@
+Game/Library/
+Game/Temp/
+Game/Logs/
+Game/obj/
+Game/Builds/
+Game/UserSettings/
+Game/*.csproj
+Game/*.sln
+Game/*.slnx
+Tests/build/
+
+# Signing files and keys: never save these in Git
+*.p12
+*.p8
+*.pem
+*.cer
+*.csr
+*.key
+*.mobileprovision
