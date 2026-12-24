@@ -37,22 +37,22 @@ jobs:
           persist-credentials: false
 
       - name: Make room for Unity
+        timeout-minutes: 3
         run: |
           xcodebuild -version
           df -h /
-          # This Mac is thrown away after the build. None of these are needed for an iPhone build.
-          xcrun simctl delete all || true
-          sudo rm -rf "$HOME/Library/Android" /Library/Developer/CoreSimulator/Volumes/* /Library/Developer/CoreSimulator/Images/* || true
+          # This Mac is thrown away after the build, so spare Xcode versions can go.
+          # They are removed in the background while Unity downloads.
           keep=$(cd "$(xcode-select -p)/../.." && pwd -P)
           for app in /Applications/Xcode*.app; do
-            [ -L "$app" ] || [ "$app" = "$keep" ] || sudo rm -rf "$app"
+            [ -L "$app" ] || [ "$app" = "$keep" ] || { echo "Removing $app"; nohup sudo rm -rf "$app" >/dev/null 2>&1 & }
           done
-          df -h /
 
       - name: Install Unity's command-line tool
         uses: Unity-Technologies/setup-unity-cli@d1f387ec0513e419639382a2619125a664679086 # v1
 
       - name: Install Unity with iPhone support
+        timeout-minutes: 30
         run: |
           unity install "$UNITY_VERSION" --yes --accept-eula --module ios
           unity terms accept --yes || true
@@ -67,6 +67,7 @@ jobs:
 
       - name: Sign in to Unity
         if: env.HAS_UNITY == 'true'
+        timeout-minutes: 12
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
@@ -74,10 +75,10 @@ jobs:
           client=$(find "/Applications/Unity/Hub/Editor/$UNITY_VERSION" -type f -name Unity.Licensing.Client | head -1)
           for try in 1 2 3; do
             # The time limit is there because this tool can wait for ever.
-            perl -e 'alarm shift; exec @ARGV' 120 "$client" --activate-all --include-personal \
+            perl -e 'alarm shift; exec @ARGV' 120 "$client" --activate-ulf --include-personal \
               --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" </dev/null >"$RUNNER_TEMP/licence.log" 2>&1 || true
             perl -e 'alarm shift; exec @ARGV' 60 "$client" --showEntitlements </dev/null >"$RUNNER_TEMP/entitlements.log" 2>&1 || true
-            if grep -qi 'com.unity.editor' "$RUNNER_TEMP/entitlements.log"; then echo "Unity licence is active."; exit 0; fi
+            if grep -q 'Product Name: Unity' "$RUNNER_TEMP/entitlements.log"; then echo "Unity licence is active."; exit 0; fi
             sleep 10
           done
           grep -iE 'error|fail|invalid|denied|unauthor' "$RUNNER_TEMP/licence.log" | grep -viE 'token|serial' | cut -c1-300 | head -10 || true
