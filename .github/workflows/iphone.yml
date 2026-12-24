@@ -1,0 +1,158 @@
+# Builds the iPhone version on one of GitHub's Macs and sends it to TestFlight.
+#
+# It only runs when the owner starts it by hand. Do not add "push" or "pull_request":
+# this repository is public and the build uses private keys.
+# Logs here are public too, so tool output goes to files and only safe lines are shown.
+#
+# Secrets (Settings > Secrets and variables > Actions). Each part is skipped until its secrets exist:
+#   UNITY_EMAIL, UNITY_PASSWORD                                  sign in to Unity Personal
+#   APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_ISSUER_ID, APPLE_KEY_P8   sign the app and upload it
+name: iPhone build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-build
+
+env:
+  UNITY_VERSION: 6000.3.31f1
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      HAS_UNITY: ${{ secrets.UNITY_EMAIL != '' && secrets.UNITY_PASSWORD != '' }}
+      HAS_APPLE: ${{ secrets.APPLE_TEAM_ID != '' && secrets.APPLE_KEY_ID != '' && secrets.APPLE_ISSUER_ID != '' && secrets.APPLE_KEY_P8 != '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Make room for Unity
+        run: |
+          xcodebuild -version
+          df -h /
+          # This Mac is thrown away after the build. None of these are needed for an iPhone build.
+          xcrun simctl delete all || true
+          sudo rm -rf "$HOME/Library/Android" /Library/Developer/CoreSimulator/Volumes/* /Library/Developer/CoreSimulator/Images/* || true
+          keep=$(cd "$(xcode-select -p)/../.." && pwd -P)
+          for app in /Applications/Xcode*.app; do
+            [ -L "$app" ] || [ "$app" = "$keep" ] || sudo rm -rf "$app"
+          done
+          df -h /
+
+      - name: Install Unity's command-line tool
+        uses: Unity-Technologies/setup-unity-cli@d1f387ec0513e419639382a2619125a664679086 # v1
+
+      - name: Install Unity with iPhone support
+        run: |
+          unity install "$UNITY_VERSION" --yes --accept-eula --module ios
+          unity terms accept --yes || true
+          unity cache clean --yes >/dev/null 2>&1 || true
+          df -h /
+          find /Applications/Unity -type f -name Unity.Licensing.Client
+          ls "/Applications/Unity/Hub/Editor/$UNITY_VERSION/PlaybackEngines"
+
+      - name: Stop here if there is no Unity sign-in
+        if: env.HAS_UNITY != 'true'
+        run: echo "::notice::Unity installs and fits on this Mac. Add UNITY_EMAIL and UNITY_PASSWORD to build the game."
+
+      - name: Sign in to Unity
+        if: env.HAS_UNITY == 'true'
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          client=$(find "/Applications/Unity/Hub/Editor/$UNITY_VERSION" -type f -name Unity.Licensing.Client | head -1)
+          for try in 1 2 3; do
+            # The time limit is there because this tool can wait for ever.
+            perl -e 'alarm shift; exec @ARGV' 120 "$client" --activate-all --include-personal \
+              --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" </dev/null >"$RUNNER_TEMP/licence.log" 2>&1 || true
+            perl -e 'alarm shift; exec @ARGV' 60 "$client" --showEntitlements </dev/null >"$RUNNER_TEMP/entitlements.log" 2>&1 || true
+            if grep -qi 'com.unity.editor' "$RUNNER_TEMP/entitlements.log"; then echo "Unity licence is active."; exit 0; fi
+            sleep 10
+          done
+          grep -iE 'error|fail|invalid|denied|unauthor' "$RUNNER_TEMP/licence.log" | grep -viE 'token|serial' | cut -c1-300 | head -10 || true
+          echo "::error::Unity did not accept the sign-in."
+          exit 1
+
+      - name: Make the Xcode project
+        if: env.HAS_UNITY == 'true'
+        run: |
+          log="$RUNNER_TEMP/unity.log"
+          if ! "/Applications/Unity/Hub/Editor/$UNITY_VERSION/Unity.app/Contents/MacOS/Unity" -batchmode -nographics -quit \
+              -projectPath "$PWD/Game" -buildTarget iOS -executeMethod BuildTools.BuildIOS -logFile "$log" >/dev/null 2>&1; then
+            grep -nE 'error|Error|Exception|failed|Failed|No valid' "$log" | grep -viE 'token|serial' | cut -c1-400 | tail -40 || true
+            echo "::error::Unity could not build the game."
+            exit 1
+          fi
+          grep 'Build finished' "$log"
+          plist=Game/Builds/iOS/Info.plist
+          # Every upload needs a new, higher number.
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" "$plist"
+          # Apple's encryption question: the game contains no encryption of its own.
+          /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$plist"
+          plutil -lint "$plist"
+          df -h /
+
+      - name: Compile the app
+        if: env.HAS_UNITY == 'true'
+        run: |
+          log="$RUNNER_TEMP/xcode.log"
+          if ! xcodebuild archive -project Game/Builds/iOS/Unity-iPhone.xcodeproj -scheme Unity-iPhone -configuration Release \
+              -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Game.xcarchive" \
+              CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO >"$log" 2>&1; then
+            grep -nE 'error:|fatal|BUILD|ARCHIVE' "$log" | cut -c1-400 | tail -40 || true
+            echo "::error::Xcode could not compile the app."
+            exit 1
+          fi
+          app=$(ls -d "$RUNNER_TEMP"/Game.xcarchive/Products/Applications/*.app)
+          du -sh "$app"
+          for key in CFBundleIdentifier CFBundleVersion CFBundleShortVersionString MinimumOSVersion UIDeviceFamily DTSDKName; do
+            echo "$key: $(/usr/libexec/PlistBuddy -c "Print :$key" "$app/Info.plist" | tr '\n' ' ')"
+          done
+          df -h /
+
+      - name: Sign the app and send it to TestFlight
+        if: env.HAS_UNITY == 'true' && env.HAS_APPLE == 'true'
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_ISSUER_ID }}
+          KEY_P8: ${{ secrets.APPLE_KEY_P8 }}
+        run: |
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          key="$HOME/.appstoreconnect/private_keys/AuthKey_$KEY_ID.p8"
+          (umask 077; printf '%s\n' "$KEY_P8" >"$key")
+          trap 'rm -f "$key"' EXIT
+          options="$RUNNER_TEMP/export.plist"
+          plutil -create xml1 "$options"
+          plutil -insert method -string app-store-connect "$options"
+          plutil -insert destination -string export "$options"
+          plutil -insert signingStyle -string automatic "$options"
+          plutil -insert teamID -string "$TEAM" "$options"
+          plutil -insert manageAppVersionAndBuildNumber -bool false "$options"
+          if ! xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Game.xcarchive" -exportPath "$RUNNER_TEMP/out" \
+              -exportOptionsPlist "$options" -allowProvisioningUpdates -authenticationKeyPath "$key" \
+              -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" >"$RUNNER_TEMP/sign.log" 2>&1; then
+            grep -iE 'error' "$RUNNER_TEMP/sign.log" | cut -c1-400 | tail -20 || true
+            echo "::error::Apple signing failed."
+            exit 1
+          fi
+          ipa=$(ls "$RUNNER_TEMP"/out/*.ipa)
+          status=0
+          xcrun altool --upload-app -t ios -f "$ipa" --apiKey "$KEY_ID" --apiIssuer "$ISSUER" >"$RUNNER_TEMP/upload.log" 2>&1 || status=$?
+          if [ $status -ne 0 ] || ! grep -qiE 'no errors uploading|upload succeeded' "$RUNNER_TEMP/upload.log"; then
+            grep -iE 'error|warn' "$RUNNER_TEMP/upload.log" | cut -c1-500 | tail -20 || true
+            echo "::error::The upload to TestFlight failed."
+            exit 1
+          fi
+          echo "::notice::Sent to TestFlight as build $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT. Apple usually needs a few minutes to process it."

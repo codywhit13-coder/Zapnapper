@@ -9,7 +9,7 @@ GameName = Zapnapper
 
 # Apple's permanent ID for the app. Choose it before the first App Store
 # upload; it can never be changed after that.
-BundleId = com.example.zapnapper
+BundleId = com.zapnapper.app
 
 # --- Lanes and speed ---
 LaneWidthMm = 2500

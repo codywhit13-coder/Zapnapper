@@ -170,8 +170,8 @@ PlayerSettings:
   androidMaxAspectRatio: 2.4
   androidMinAspectRatio: 1
   applicationIdentifier:
-    Standalone: com.example.zapnapper
-    iPhone: com.example.zapnapper
+    Standalone: com.zapnapper.app
+    iPhone: com.zapnapper.app
   buildNumber:
     Standalone: 0
     VisionOS: 0
