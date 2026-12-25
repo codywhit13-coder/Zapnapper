@@ -32,21 +32,9 @@ jobs:
       HAS_UNITY: ${{ secrets.UNITY_EMAIL != '' && secrets.UNITY_PASSWORD != '' }}
       HAS_APPLE: ${{ secrets.APPLE_TEAM_ID != '' && secrets.APPLE_KEY_ID != '' && secrets.APPLE_ISSUER_ID != '' && secrets.APPLE_KEY_P8 != '' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Make room for Unity
-        timeout-minutes: 3
-        run: |
-          xcodebuild -version
-          df -h /
-          # This Mac is thrown away after the build, so spare Xcode versions can go.
-          # They are removed in the background while Unity downloads.
-          keep=$(cd "$(xcode-select -p)/../.." && pwd -P)
-          for app in /Applications/Xcode*.app; do
-            [ -L "$app" ] || [ "$app" = "$keep" ] || { echo "Removing $app"; nohup sudo rm -rf "$app" >/dev/null 2>&1 & }
-          done
 
       - name: Install Unity's command-line tool
         uses: Unity-Technologies/setup-unity-cli@d1f387ec0513e419639382a2619125a664679086 # v1
@@ -55,8 +43,8 @@ jobs:
         timeout-minutes: 30
         run: |
           unity install "$UNITY_VERSION" --yes --accept-eula --module ios
-          unity terms accept --yes || true
-          unity cache clean --yes >/dev/null 2>&1 || true
+          unity terms accept "$UNITY_VERSION" --yes
+          xcodebuild -version
           df -h /
           find /Applications/Unity -type f -name Unity.Licensing.Client
           ls "/Applications/Unity/Hub/Editor/$UNITY_VERSION/PlaybackEngines"
