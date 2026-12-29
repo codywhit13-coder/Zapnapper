@@ -71,12 +71,22 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         run: |
           client=$(find "$UNITY_APP" -type f -name Unity.Licensing.Client | head -1)
+          # Pasting can add line breaks, or spaces around the email.
+          UNITY_EMAIL=$(printf '%s' "$UNITY_EMAIL" | tr -d '[:space:]')
+          UNITY_PASSWORD=$(printf '%s' "$UNITY_PASSWORD" | tr -d '\r\n')
+          echo "::add-mask::$UNITY_EMAIL"
+          echo "::add-mask::$UNITY_PASSWORD"
           for try in 1 2 3; do
             # The time limit is there because this tool can wait for ever.
             perl -e 'alarm shift; exec @ARGV' 120 "$client" --activate-ulf --include-personal \
               --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" </dev/null >"$RUNNER_TEMP/licence.log" 2>&1 || true
             perl -e 'alarm shift; exec @ARGV' 60 "$client" --showEntitlements </dev/null >"$RUNNER_TEMP/entitlements.log" 2>&1 || true
             if grep -q 'Product Name: Unity' "$RUNNER_TEMP/entitlements.log"; then echo "Unity licence is active."; exit 0; fi
+            # Never repeat a wrong password: that could lock the account.
+            if grep -qi 'invalid credential' "$RUNNER_TEMP/licence.log"; then
+              echo "::error::Unity says the email or password is wrong. Check both secrets, and whether the account uses Google, Apple or two-step sign-in."
+              exit 1
+            fi
             sleep 10
           done
           grep -iE 'error|fail|invalid|denied|unauthor' "$RUNNER_TEMP/licence.log" | grep -viE 'token|serial' | cut -c1-300 | head -10 || true
