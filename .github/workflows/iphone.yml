@@ -42,6 +42,21 @@ jobs:
         with:
           persist-credentials: false
 
+      # On GitHub's Intel Macs with macOS 26, asking for a file icon never returns, and Unity asks for one early on.
+      # Turning off the broken helper gives a plain icon at once: https://github.com/actions/runner-images/issues/14751
+      - name: Work around the Mac's broken icon helper
+        if: runner.arch == 'X64'
+        timeout-minutes: 3
+        run: |
+          agent="gui/$(id -u)/com.apple.iconservices.iconservicesagent"
+          launchctl bootout "$agent" || true
+          launchctl disable "$agent" || true
+          if ! perl -e 'alarm shift; exec @ARGV' 40 osascript -l JavaScript \
+              -e 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.iconForFileType("zapnapper").isValid'; then
+            echo "::error::File icons still hang on this Mac, so Unity would too."
+            exit 1
+          fi
+
       - name: Install Unity's command-line tool
         uses: Unity-Technologies/setup-unity-cli@d1f387ec0513e419639382a2619125a664679086 # v1
 
@@ -120,7 +135,7 @@ jobs:
             if [ $((SECONDS - start)) -gt "${LIMIT:-2700}" ] || [ $((SECONDS - moved)) -gt "${QUIET:-360}" ]; then
               echo "::error::Unity got stuck or ran out of time. The last lines of its log and what was running:"
               tail -n 300 "$log" | safe | tail -n 60 || true
-              ps -Ao pcpu,etime,comm | sort -rn | head -n 12 || true
+              ps -Ao pcpu,etime,comm | sort -rn 2>/dev/null | head -n 12 || true
               kill -9 $unity
               exit 1
             fi
