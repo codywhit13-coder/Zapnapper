@@ -18,7 +18,7 @@ $Team = $Team.Trim().ToUpper()
 $Issuer = $Issuer.Trim().ToLower()
 while ($Team -cnotmatch $isTeam) { $Team = (Read-Host 'Team ID (10 letters and numbers)').Trim().ToUpper() }
 while ($Issuer -cnotmatch $isIssuer) { $Issuer = (Read-Host 'Issuer ID (long, with dashes)').Trim().ToLower() }
-if ((Read-Host "Send this key to GitHub's encrypted storage for $Repo? Press Enter for yes, or type n for no").Trim()) { 'Nothing was sent.'; exit 1 }
+if ((Read-Host "Send this key to GitHub's encrypted storage for ${Repo}? Press Enter for yes, or type n for no").Trim()) { 'Nothing was sent.'; exit 1 }
 
 function Save-Secret([string]$Name, [string]$Value) {
     gh secret set $Name -R $Repo --body $Value
