@@ -21,6 +21,12 @@ namespace Runner.Game
         public static readonly Color CornerFloor = Rgb(0x2F, 0x8F, 0x83);
         public static readonly Color Hero = Rgb(0xF2, 0xF0, 0xFF);
         public static readonly Color Bolt = Rgb(0xFF, 0xC4, 0x1F);
+        public static readonly Color DullBolt = Rgb(0xB9, 0x8A, 0x2E);
+        public static readonly Color FullBolt = Rgb(0xFF, 0xF2, 0x9A);
+        public static readonly Color Spark = Rgb(0xFF, 0xD8, 0x4A);
+        public static readonly Color Ring = Rgb(0x7D, 0xF5, 0xC8);
+        public static readonly Color Bridge = Rgb(0xB0, 0x86, 0x5C);
+        public static readonly Color Wing = Rgb(0xFF, 0x8F, 0xB8);
         public static readonly Color Cloud = Rgb(0xA9, 0xA4, 0xBE);
 
         private readonly Shader _shader;
@@ -66,6 +72,14 @@ namespace Runner.Game
                 material.enableInstancing = true;
                 _materials.Add(color, material);
             }
+            return material;
+        }
+
+        /// <summary>A material of its own, for something that changes colour while playing.</summary>
+        public Material OwnMaterial(Color color)
+        {
+            var material = new Material(_shader);
+            material.color = color;
             return material;
         }
 

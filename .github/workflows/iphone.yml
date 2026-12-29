@@ -15,8 +15,13 @@ on:
       mac:
         description: Which of GitHub's free Macs to use. If the wait is long, try another.
         type: choice
-        options: [macos-26, macos-26-intel]
-        default: macos-26
+        # From April 2027 Apple only accepts uploads made with Xcode 27.
+        options: [xcode-27, macos-26, macos-26-intel]
+        default: xcode-27
+      upload:
+        description: Send it to TestFlight. Switch off to only check that it builds.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -167,13 +172,13 @@ jobs:
           fi
           app=$(ls -d "$RUNNER_TEMP"/Game.xcarchive/Products/Applications/*.app)
           du -sh "$app"
-          for key in CFBundleIdentifier CFBundleVersion CFBundleShortVersionString MinimumOSVersion UIDeviceFamily DTSDKName; do
+          for key in CFBundleIdentifier CFBundleVersion CFBundleShortVersionString MinimumOSVersion UIDeviceFamily DTSDKName DTXcode; do
             echo "$key: $(/usr/libexec/PlistBuddy -c "Print :$key" "$app/Info.plist" | tr '\n' ' ')"
           done
           df -h /
 
       - name: Sign the app and send it to TestFlight
-        if: env.HAS_UNITY == 'true' && env.HAS_APPLE == 'true'
+        if: env.HAS_UNITY == 'true' && env.HAS_APPLE == 'true' && inputs.upload
         env:
           TEAM: ${{ secrets.APPLE_TEAM_ID }}
           KEY_ID: ${{ secrets.APPLE_KEY_ID }}

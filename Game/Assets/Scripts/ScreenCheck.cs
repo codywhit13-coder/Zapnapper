@@ -84,6 +84,23 @@ namespace Runner.Game
             yield return Until("12-top-speed", normal, r => r.Metres >= 2100 && NextKind(r) == RowKind.Obstacles
                 && r.Course[r.NextRowIndex].StartMm - r.PositionMm < 12000);
 
+            // A whole glide, on a course of its own so the moments above stay the same.
+            var glide = new Scene { Seed = 11 };
+            Play(glide);
+            yield return Until("20-sparks", glide, r => r.Metres > 60 && SparkAhead(r, 9000));
+            yield return Until("21-bolt-full", glide, r => r.BoltIsFull);
+            for (int i = 0; i < 12; i++) MoveOn(glide);
+            yield return Until("22-launch", glide, r => r.GlideTick == 14);
+            yield return Until("23-first-ring", glide, r => r.GlideTick == _settings.FirstRingSteps - 14);
+            yield return Until("24-mid-glide", glide, r => r.GlideTick == _settings.FirstRingSteps + 2 * _settings.RingSpacingSteps + 4);
+            yield return Until("25-coming-down", glide, r => r.GlideTick == _settings.GlideSteps - 40);
+            yield return Until("26-landed", glide, r => r.Glide != null && !r.Gliding && r.PositionMm > r.Glide.LandMm + 3000);
+
+            // Glides that pass a corner, and one that lands where a gap used to be.
+            yield return GlideWhere("27-glide-corner", r => r.Gliding && r.TurnReady);
+            yield return GlideWhere("28-bridged-gap", r => r.Glide != null && !r.Gliding && NextKind(r) == RowKind.Gap
+                && r.Course[r.NextRowIndex].Cleared && r.Course[r.NextRowIndex].StartMm - r.PositionMm < 6000);
+
             // How the run ends, half a second and one and a half seconds in.
             Scene stumble = FindStumble(new Scene { Seed = 3 });
             Play(stumble);
@@ -100,9 +117,14 @@ namespace Runner.Game
 
             // The longest texts the game can show.
             _hud.Score(1234567);
-            _hud.Say("1234567 m", "Two stumbles. The cloud caught you.\nBest: 1234567 m\n\nTap to run again", true);
-            _hud.Readout("Step 1 test build    120 fps    slowest 1000 ms    20.0 m/s");
+            _hud.Say("1234567 m", "Two stumbles. The cloud caught you.\nThe Cloud: That looked very stationary.\nBest: 1234567 m\n\nTap to run again", true, true);
+            _hud.Readout("Step 2 test build    120 fps    slowest 1000 ms    20.0 m/s");
             yield return Picture("18-longest-text");
+            _hud.Say("", "", true);
+            _hud.Danger(1f);
+            _hud.Charge(1f);
+            _hud.Pop("Bolt full! Jump to glide", 1f);
+            yield return Picture("29-longest-pop");
 
             _report.Insert(0, string.Format(CultureInfo.InvariantCulture,
                 "screen {0}x{1}; runner stayed between {2:0.00} and {3:0.00} across, {4:0.00} and {5:0.00} up (0 and 1 are the screen edges)\n",
@@ -110,6 +132,25 @@ namespace Runner.Game
             if (_left < 0f || _right > 1f || _low < 0f || _high > 1f) _report.AppendLine("PROBLEM: the runner left the screen");
             File.WriteAllText(Path.Combine(_folder, "report.txt"), _report.ToString());
             Application.Quit();
+        }
+
+        private static bool SparkAhead(Run run, int mm)
+        {
+            Row row = run.Course[run.NextRowIndex];
+            return row.SparksMm.Length > 0 && row.SparksMm[0] > run.PositionMm && row.SparksMm[0] - run.PositionMm < mm;
+        }
+
+        private IEnumerator GlideWhere(string name, Func<Run, bool> moment)
+        {
+            for (ulong seed = 20; seed < 120; seed++)
+            {
+                var scene = new Scene { Seed = seed };
+                if (!moment(Simulate(scene, 9000, moment))) continue;
+                Play(scene);
+                yield return Until(name, scene, moment);
+                yield break;
+            }
+            _report.AppendLine("PROBLEM: no run found for " + name);
         }
 
         private RowKind NextKind(Run run) { return run.Course[run.NextRowIndex].Kind; }

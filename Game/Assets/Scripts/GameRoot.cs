@@ -14,7 +14,9 @@ namespace Runner.Game
 
         private const float StepTime = 1f / Settings.StepsPerSecond;
         private const float TapDelayAfterEnd = 0.25f;
+        private const float WordsDelayAfterEnd = 0.7f;      // lets the ending play before words cover it
         private const string BestKey = "best-metres";
+        private const string CloudName = "The Cloud";   // becomes a player's name once there is a leaderboard
 
         private Settings _settings;
         private SwipeReader _swipes;
@@ -27,6 +29,7 @@ namespace Runner.Game
         private State _state;
         private float _unspent;
         private float _sinceEnd;
+        private string _endWords;       // waiting to be shown, or null
         private int _best;
 
         private int _frames;
@@ -66,7 +69,7 @@ namespace Runner.Game
             Prepare(NewSeed());
             _state = State.Title;
             _hud.Say(_settings.GameName,
-                "Swipe left or right to change lanes\nand to turn at arrows.\nSwipe up to jump, down to slide.\n\nTap to run", false);
+                "Swipe left or right to change lanes\nand to turn at arrows.\nSwipe up to jump, down to slide.\nSparks charge the bolt. When it is\nfull, jump to glide!\n\nTap to run", false);
 
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-autoplay") >= 0) StartDemo();
             StartCheck();
@@ -93,12 +96,14 @@ namespace Runner.Game
         {
             _run = new Run(seed, _settings);
             _pilot = null;
+            _endWords = null;
             _courseView.Begin(_run.Course);
             _runnerView.Begin();
             _runnerView.Draw(_run, 1f, 1f);
             _unspent = 0f;
             _hud.Score(0);
             _hud.Danger(0f);
+            _hud.Charge(0f);
         }
 
         private void StartRunning()
@@ -136,7 +141,13 @@ namespace Runner.Game
                     break;
                 case State.Ended:
                     _sinceEnd += dt;
+                    if (_endWords != null && _sinceEnd > WordsDelayAfterEnd)
+                    {
+                        _hud.Say(_run.Score + " m", _endWords, false, true);
+                        _endWords = null;
+                    }
                     _runnerView.Draw(_run, 1f, dt);
+                    _courseView.Animate(_run.PositionMm / 1000.0, Time.unscaledTime, dt);
                     if (_swipes.Tapped && _sinceEnd > TapDelayAfterEnd)
                     {
                         Prepare(NewSeed());
@@ -158,14 +169,34 @@ namespace Runner.Game
                 if (_pilot != null) _pilot.Think();
                 _run.Step();
                 _runnerView.Stepped(_run);
+                React(_run.Events);
             }
 
             _courseView.Show(_run.PositionMm / 1000.0);
+            _courseView.Animate(_run.PositionMm / 1000.0, Time.unscaledTime, dt);
+            _hud.Animate(dt);
+            if (_run.BoltIsFull && !_hud.Popping) _hud.Pop("Jump to glide!", 1f);
+            _hud.Charge(RunnerView.ChargeShown(_run, _settings));
             _runnerView.Draw(_run, Mathf.Clamp01(_unspent / StepTime), dt);
             _hud.Score(_run.Score);
             _hud.Danger(_run.StumbleStepsLeft / (float)_settings.StumbleSteps);
 
             if (_run.End != RunEnd.None) FinishRun();
+        }
+
+        private void React(StepEvents e)
+        {
+            if ((e & StepEvents.GlideStarted) != 0)
+            {
+                _courseView.GlideStarted(_run.Glide);
+                _hud.Pop("", 0f);
+            }
+            // A bolt that was already full gains nothing, so don't promise a number.
+            bool gained = !_run.BoltIsFull || (e & StepEvents.BoltFull) != 0;
+            if ((e & StepEvents.NearMiss) != 0) _hud.Pop("Near miss!" + (gained ? "  +" + _settings.NearMissCharge : ""), 0.9f);
+            if ((e & StepEvents.PerfectTurn) != 0) _hud.Pop("Perfect turn!" + (gained ? "  +" + _settings.PerfectTurnCharge : ""), 0.9f);
+            if ((e & StepEvents.RingTaken) != 0) _hud.Pop("+" + _settings.RingBonusMetres + " m", 0.45f);
+            if ((e & StepEvents.BoltFull) != 0) _hud.Pop("Bolt full! Jump to glide", 2.5f);
         }
 
         private void FinishRun()
@@ -180,8 +211,9 @@ namespace Runner.Game
                 PlayerPrefs.Save();
             }
             _hud.Danger(0f);
-            _hud.Say(_run.Score + " m",
-                Reason(_run.End) + "\n" + (record ? "New best!" : "Best: " + _best + " m") + "\n\nTap to run again", false);
+            _hud.Charge(-1f);
+            _hud.Pop("", 0f);
+            _endWords = Reason(_run.End) + "\n" + CloudName + ": " + Taunt(_run) + "\n" + (record ? "New best!" : "Best: " + _best + " m") + "\n\nTap to run again";
         }
 
         private static string Reason(RunEnd end)
@@ -193,6 +225,20 @@ namespace Runner.Game
                 case RunEnd.MissedTurn: return "Missed the turn.";
                 default: return "Two stumbles. The cloud caught you.";
             }
+        }
+
+        /// <summary>What the cloud says as it takes its bolt back.</summary>
+        private static string Taunt(Run run)
+        {
+            string[] lines;
+            switch (run.End)
+            {
+                case RunEnd.Crashed: lines = new[] { "Solid effort. Solid wall.", "I go around those.", "That looked very stationary." }; break;
+                case RunEnd.FellInGap: lines = new[] { "I float. You don't.", "Mind the everything.", "Islands have edges." }; break;
+                case RunEnd.MissedTurn: lines = new[] { "The arrows were a hint.", "Bold choice, straight on.", "Left, right... or down." }; break;
+                default: lines = new[] { "Mine. Mine, mine, mine.", "Hug your own lightning.", "Tag. You're bolt-less." }; break;
+            }
+            return lines[run.StepNumber % lines.Length];
         }
 
         private void OnApplicationPause(bool paused)
@@ -209,7 +255,7 @@ namespace Runner.Game
             _frameTime += Time.unscaledDeltaTime;
             _worstFrame = Mathf.Max(_worstFrame, Time.unscaledDeltaTime);
             if (_frameTime < 1f) return;
-            _hud.Readout("Step 1 test build    " + Mathf.RoundToInt(_frames / _frameTime) + " fps    slowest "
+            _hud.Readout("Step 2 test build    " + Mathf.RoundToInt(_frames / _frameTime) + " fps    slowest "
                 + Mathf.RoundToInt(_worstFrame * 1000f) + " ms    " + (_run.SpeedMmPerSec / 1000f).ToString("0.0") + " m/s");
             _frames = 0;
             _frameTime = 0f;
