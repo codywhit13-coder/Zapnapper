@@ -64,3 +64,48 @@ GapMs = 350
 GapPercent = 18
 MinLegMetres = 90
 MaxLegMetres = 220
+
+# --- Difficulty ---
+# How often a lane is empty, at the start and once the course is at its hardest.
+# The safe lane is the one that can always be passed.
+DifficultyTopAtMetres = 3000
+SafeLaneEmptyStartPercent = 65
+SafeLaneEmptyTopPercent = 35
+OtherLaneEmptyStartPercent = 45
+OtherLaneEmptyTopPercent = 15
+
+# --- Bolt charge ---
+FullCharge = 100
+SparkCharge = 2
+NearMissCharge = 8
+PerfectTurnCharge = 10
+# A turn swiped within this long of the corner's edge, before or after, is perfect.
+PerfectTurnMs = 120
+# Leaving an obstacle's path this shortly before it arrives is a near miss...
+NearMissDodgeMs = 250
+# ...and so is starting a jump or slide this shortly before it.
+NearMissMoveMs = 170
+
+# --- Sparks (small pickups between obstacles) ---
+# How often the space before a row has a line of sparks.
+SparkLinePercent = 75
+SparksInLine = 3
+SparkSpacingMm = 1800
+SparkReachMm = 1100
+# The last spark is at least this long before the next obstacle.
+SparkClearMs = 500
+
+# --- Glide ---
+GlideMs = 4000
+GlideClimbMs = 600
+GlideHeightMm = 7000
+# Nothing to dodge, jump or turn for at least this long after landing.
+LandingClearMs = 1700
+RingsInGlide = 6
+FirstRingMs = 800
+RingSpacingMs = 500
+RingBonusMetres = 25
+RingReachMm = 1100
+# How high a glide must be to pass over these.
+BlockHeightMm = 2400
+HighObstacleTopMm = 2800

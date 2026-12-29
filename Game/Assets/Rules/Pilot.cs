@@ -4,7 +4,7 @@ namespace Runner.Rules
 {
     /// <summary>
     /// Simulated player. Looks only at the next row, picks a passable lane and
-    /// swipes. "sloppySteps" makes each swipe early or late by up to that much.
+    /// swipes, collecting sparks and rings on the way. "sloppySteps" makes each swipe early or late by up to that much.
     /// </summary>
     public sealed class Pilot
     {
@@ -32,6 +32,7 @@ namespace Runner.Rules
 
         public void Think()
         {
+            if (_run.Gliding) { SteerToRing(); return; }
             int index = _run.NextRowIndex;
             if (index == StopAtRow) return;
             Row row = _run.Course[index];
@@ -46,6 +47,9 @@ namespace Runner.Rules
 
             long perStep = _run.SpeedMmPerSec / Settings.StepsPerSecond;
             long stepsAway = (row.StartMm - _run.PositionMm) / perStep + _error;
+
+            if (stepsAway > 36 && NextSpark(row)) SteerTo(row.SparkSlot);
+            if (row.Cleared) return;
 
             if (row.Kind == RowKind.Corner)
             {
@@ -66,13 +70,36 @@ namespace Runner.Rules
                 int best = BestSlot(row, slot);
                 if (best != slot)
                 {
-                    if (_run.SideMm == _run.TargetLane * _s.LaneWidthMm) _run.Input(best < slot ? Swipe.Left : Swipe.Right);
+                    SteerTo(best);
                     return;
                 }
             }
             if (_acted || _run.InAir) return;
             if (row.Hazards[slot] == Hazard.Low && stepsAway <= _s.JumpSteps / 2) Act(Swipe.Up);
             if (row.Hazards[slot] == Hazard.High && stepsAway <= 10) Act(Swipe.Down);
+        }
+
+        private bool NextSpark(Row row)
+        {
+            return row.SparksMm.Length > 0 && row.SparksMm[row.SparksMm.Length - 1] > _run.PositionMm;
+        }
+
+        private void SteerToRing()
+        {
+            foreach (Ring ring in _run.Glide.Rings)
+            {
+                if (ring.Tick < _run.GlideTick) continue;
+                SteerTo(ring.Slot);
+                return;
+            }
+        }
+
+        /// <summary>One swipe towards a lane, once the last lane change has finished.</summary>
+        private void SteerTo(int slot)
+        {
+            int from = _run.TargetLane + 1;
+            if (slot != from && _run.SideMm == _run.TargetLane * _s.LaneWidthMm)
+                _run.Input(slot < from ? Swipe.Left : Swipe.Right);
         }
 
         private void Act(Swipe swipe)

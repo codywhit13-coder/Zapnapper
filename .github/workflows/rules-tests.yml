@@ -1,0 +1,66 @@
+# Runs the rules tests on two kinds of free GitHub computer: a normal server chip and an
+# ARM chip, the family iPhones use. Both must print the same cross-check code.
+# Uses no secrets. Started by hand: gh workflow run rules-tests.yml
+name: Rules tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the tests with .NET 10
+        run: |
+          if grep -nE 'UnityEngine|UnityEditor|\b(float|double|decimal)\b|DateTime|System\.Random' Game/Assets/Rules/*.cs; then
+            echo "::error::The rules use something the server cannot repeat."; exit 1
+          fi
+          mkdir "$RUNNER_TEMP/tests"
+          cat > "$RUNNER_TEMP/tests/RulesTests.csproj" <<XML
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net10.0</TargetFramework>
+              <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+              <Nullable>disable</Nullable>
+              <ImplicitUsings>disable</ImplicitUsings>
+            </PropertyGroup>
+            <ItemGroup>
+              <Compile Include="$GITHUB_WORKSPACE/Game/Assets/Rules/*.cs" />
+              <Compile Include="$GITHUB_WORKSPACE/Tests/RulesTests.cs" />
+            </ItemGroup>
+          </Project>
+          XML
+          dotnet build "$RUNNER_TEMP/tests" -c Release -o "$RUNNER_TEMP/out" --nologo -v quiet
+
+      - name: Run them, split across the processor cores
+        run: |
+          parts=$(nproc)
+          for ((i = 0; i < parts; i++)); do
+            dotnet "$RUNNER_TEMP/out/RulesTests.dll" Game/Assets/Resources/Settings.txt $i $parts > "$RUNNER_TEMP/$i.txt" 2>&1 &
+            pids[i]=$!
+          done
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          check=0
+          for ((i = 0; i < parts; i++)); do
+            grep -v '^cross-check' "$RUNNER_TEMP/$i.txt" || true
+            code=$(sed -n 's/^cross-check //p' "$RUNNER_TEMP/$i.txt")
+            [ -n "$code" ] || { failed=1; continue; }
+            check=$((check ^ 16#$code))
+          done
+          printf 'Cross-check code: %016x\n' "$check"
+          printf '::notice::%s cross-check %016x\n' "$(uname -m)" "$check"
+          [ "$failed" = 0 ] && echo "ALL TESTS PASSED" || { echo "SOME TESTS FAILED"; exit 1; }

@@ -36,6 +36,11 @@ public static class RulesTests
         Test("Head-on hit ends the run", HeadOn);
         Test("Side clip is a stumble, second within 8 s is caught", SideClip);
         Test("A second stumble after 8 s is forgiven", StumbleExpires);
+        Test("Sparks add 2, near misses 8 and perfect turns 10, up to 100", ChargeAmounts);
+        Test("A last-moment dodge is a near miss, an early one is not", NearMisses);
+        Test("A full bolt turns the next jump into a 4-second glide, then it is empty", GlideBasics);
+        Test("Each ring is worth 25 m and never changes your speed", RingScores);
+        Test("The course gets harder, then stays steady", GetsHarder);
         Test("Edited replays are refused or score differently", EditedReplays);
         Test("Broken settings files are refused with a clear message", BadSettings);
     }
@@ -44,6 +49,7 @@ public static class RulesTests
     private static void SlowTests()
     {
         Test("Course: clear warning time, always a passable lane, never crosses itself", CourseIsFair);
+        Test("Every glide lands safely, wherever it starts, even with no swipes after", SafeLandings);
         Test("Simulated player gets 20,000 m on 300 courses with no stumbles", SafeRoute);
         Test("A slower, human-like player also survives 20,000 m", HumanLike);
         Test("Replays give the same score, step for step", Replays);
@@ -262,6 +268,194 @@ public static class RulesTests
         Check(run.StepNumber - start == 480, "danger lasted " + (run.StepNumber - start) + " steps");
     }
 
+    /// <summary>The real settings, but the bolt fills after a few sparks.</summary>
+    private static Settings QuickCharge()
+    {
+        return new Settings(SettingsText.Replace("SparkCharge = 2", "SparkCharge = 50"));
+    }
+
+    private static void ChargeAmounts()
+    {
+        int sparks = 0, near = 0, turns = 0, full = 0;
+        for (ulong seed = 1; seed <= 40; seed++)
+        {
+            var run = new Run(seed, S);
+            var pilot = new Pilot(run, S, 3, seed);
+            while (run.Metres < 1500 && run.End == RunEnd.None)
+            {
+                pilot.Think();
+                int before = run.Charge;
+                run.Step();
+                StepEvents e = run.Events;
+                if ((e & StepEvents.GlideStarted) != 0) { Check(before == 100 && run.Charge == 0, "glide used " + before); continue; }
+                int gain = 0;
+                if ((e & StepEvents.SparkTaken) != 0) { gain += 2; sparks++; }
+                if ((e & StepEvents.NearMiss) != 0) { gain += 8; near++; }
+                if ((e & StepEvents.PerfectTurn) != 0) { gain += 10; turns++; }
+                Check(run.Charge == Math.Min(100, before + gain), "charge went from " + before + " to " + run.Charge + ", expected +" + gain);
+                Check(((e & StepEvents.BoltFull) != 0) == (before < 100 && run.Charge == 100), "wrong bolt-full event");
+                if (run.Charge == 100) full++;
+            }
+        }
+        Check(sparks > 500 && near > 5 && turns > 0 && full > 0, "too few to test: " + sparks + " sparks, " + near + " near misses, " + turns + " perfect turns");
+
+        foreach (int ms in new[] { 400, 60 })
+        {
+            Row row;
+            Run run = ReachRow(delegate(Row c) { return c.Kind == RowKind.Corner; }, ms, out row);
+            run.Input(row.TurnDirection < 0 ? Swipe.Left : Swipe.Right);
+            run.Step();
+            Check((run.Events & StepEvents.TurnAccepted) != 0, "turn not accepted");
+            Check(((run.Events & StepEvents.PerfectTurn) != 0) == (ms == 60), "wrong verdict for a turn " + ms + " ms early");
+        }
+    }
+
+    private static void NearMisses()
+    {
+        foreach (int ms in new[] { 600, 250 })
+        {
+            Row row;
+            Run run = ReachRow(delegate(Row o)
+            {
+                return o.Kind == RowKind.Obstacles && o.Hazards[1] == Hazard.Block && o.Hazards[0] == Hazard.None;
+            }, 1000, out row);
+            while (run.TargetLane != 0) { run.Input(run.TargetLane < 0 ? Swipe.Right : Swipe.Left); run.Step(); }
+            while (run.PositionMm + (long)run.SpeedMmPerSec * ms / 1000 < row.StartMm) run.Step();
+            run.Input(Swipe.Left);
+            bool near = false;
+            while (run.PositionMm < row.EndMm) { run.Step(); near |= (run.Events & StepEvents.NearMiss) != 0; }
+            Check(run.End == RunEnd.None, "dodge failed: " + run.End);
+            Check(near == (ms == 250), "wrong verdict for a dodge " + ms + " ms before");
+        }
+    }
+
+    private static void GlideBasics()
+    {
+        Settings quick = QuickCharge();
+        for (ulong seed = 1; seed <= 20; seed++)
+        {
+            var run = new Run(seed, quick);
+            PlayUntil(run, new Pilot(run, quick, 0, 0), delegate { return run.Gliding; });
+            Check(run.Charge == 0, "the bolt should empty into the glide");
+            int steps = 0, peak = 0, last = run.HeightMm;
+            var pilot = new Pilot(run, quick, 0, 0);
+            Glide glide = run.Glide;
+            while (run.Gliding)
+            {
+                pilot.Think();
+                run.Step();
+                steps++;
+                peak = Math.Max(peak, run.HeightMm);
+                Check(Math.Abs(run.HeightMm - last) < 420, "height jumped from " + last + " to " + run.HeightMm);
+                last = run.HeightMm;
+            }
+            Check(steps == 239 || steps == 240, "glide took " + steps + " steps, not 240");
+            Check(peak == 7000, "glide peaked at " + peak);
+            Check(run.PositionMm == glide.LandMm, "landed at " + run.PositionMm + ", planned " + glide.LandMm);
+            Check(run.Charge == 0 && (run.Events & StepEvents.GlideEnded) != 0, "should land with an empty bolt");
+        }
+    }
+
+    private static void RingScores()
+    {
+        Settings quick = QuickCharge();
+        var run = new Run(3, quick);
+        int rings = 0, glides = 0;
+        PlayUntil(run, new Pilot(run, quick, 0, 0), delegate
+        {
+            if ((run.Events & StepEvents.RingTaken) != 0) rings++;
+            if ((run.Events & StepEvents.GlideEnded) != 0) glides++;
+            Check(run.Score == run.Metres + rings * 25, "score " + run.Score + " with " + rings + " rings at " + run.Metres + " m");
+            Check(run.SpeedMmPerSec == quick.SpeedAt(run.PositionMm), "bonus changed the speed");
+            return run.Metres >= 5000;
+        });
+        Check(glides > 5 && rings >= glides * 5, "only " + rings + " rings in " + glides + " glides");
+    }
+
+    private static void GetsHarder()
+    {
+        int[] blocked = new int[3], rows = new int[3];
+        for (ulong seed = 1; seed <= 60; seed++)
+        {
+            var course = new Course(seed, S);
+            for (int i = 0; course[i].StartMm < 9000000; i++)
+            {
+                if (course[i].Kind != RowKind.Obstacles) continue;
+                long m = course[i].StartMm / 1000;
+                int zone = m < 500 ? 0 : m >= 3000 && m < 6000 ? 1 : m >= 6000 ? 2 : -1;
+                if (zone < 0) continue;
+                rows[zone]++;
+                foreach (Hazard h in course[i].Hazards) if (h != Hazard.None) blocked[zone]++;
+            }
+        }
+        double early = blocked[0] / (double)rows[0], late = blocked[1] / (double)rows[1], later = blocked[2] / (double)rows[2];
+        Check(late > early + 0.5, "obstacles per row only went from " + early.ToString("0.00") + " to " + late.ToString("0.00"));
+        Check(Math.Abs(later - late) < 0.08, "difficulty should be steady: " + late.ToString("0.00") + " then " + later.ToString("0.00"));
+    }
+
+    /// <summary>Launches at random moments, then lets go of the controls from landing to the end of the safe stretch.</summary>
+    private static void SafeLandings()
+    {
+        Settings quick = QuickCharge();
+        int landed = 0, coasted = 0, corners = 0, gaps = 0, crashedOnTheWayUp = 0;
+        for (ulong seed = 1; seed <= 3000; seed++)
+        {
+            if (!Mine(seed)) continue;
+            var dice = new Dice(seed);
+            var run = new Run(seed, quick);
+            var pilot = new Pilot(run, quick, 0, 0);
+            while (run.Metres < 9000 && run.End == RunEnd.None)
+            {
+                if (run.BoltIsFull && !run.InAir && dice.Range(1, 25) == 1) run.Input(Swipe.Up);
+                else pilot.Think();
+                run.Step();
+                if (!run.Gliding) continue;
+
+                Glide g = run.Glide;
+                while (run.Gliding && run.End == RunEnd.None)
+                {
+                    // Steer at random, so landings happen in every lane and halfway between lanes.
+                    if (dice.Range(1, 20) == 1) run.Input((Swipe)dice.Range(0, 1));
+                    run.Step();
+                    if (run.GlideTick > 12)
+                        Check(run.End == RunEnd.None && (run.Events & StepEvents.Stumbled) == 0,
+                            "hurt in mid-air at step " + run.GlideTick + ", seed " + seed + ", " + run.Metres + " m: " + run.End);
+                }
+                // Jumping right in front of an obstacle is the player's own mistake.
+                if (run.End != RunEnd.None) { crashedOnTheWayUp++; break; }
+                landed++;
+                int land = run.StepNumber;
+                pilot = new Pilot(run, quick, 0, 0);
+                if (dice.Range(1, 4) > 1)
+                {
+                    // Taking over at the moment of landing must always be soon enough.
+                    PlayUntil(run, pilot, delegate
+                    {
+                        Check((run.Events & StepEvents.Stumbled) == 0, "stumbled just after landing, seed " + seed + ", " + run.Metres + " m");
+                        return run.PositionMm > g.SafeUntilMm + 20000 || run.Gliding;
+                    });
+                    continue;
+                }
+                // Stop one step short, because the next obstacle may start right where the safe stretch ends.
+                while (run.PositionMm + run.SpeedMmPerSec / 60 + 1 < g.SafeUntilMm)
+                {
+                    Row row = run.Course[run.NextRowIndex];
+                    if (row.Kind == RowKind.Corner && run.PositionMm >= row.StartMm) corners++;
+                    if (row.Kind == RowKind.Gap && run.PositionMm >= row.StartMm) gaps++;
+                    run.Step();
+                    Check(run.End == RunEnd.None && (run.Events & StepEvents.Stumbled) == 0,
+                        "hurt after landing, seed " + seed + ", " + run.PositionMm + " mm, safe until " + g.SafeUntilMm + ": " + run.End);
+                }
+                Check(run.StepNumber - land >= 90, "only " + (run.StepNumber - land) + " safe steps after landing");
+                coasted++;
+                break;
+            }
+        }
+        Check(landed > 1000 && coasted > 300 && corners > 0 && gaps > 0, landed + " landings, " + coasted + " coasted, " + corners + " corner steps, " + gaps + " gap steps");
+        Check(crashedOnTheWayUp < landed / 5, crashedOnTheWayUp + " launches crashed against " + landed + " landings");
+        if (_part == 0) Console.WriteLine("        " + landed + " landings in this part, " + coasted + " of them with no swipes at all");
+    }
+
     private static void CourseIsFair()
     {
         for (ulong seed = 0; seed < 300; seed++)
@@ -281,6 +475,9 @@ public static class RulesTests
                 long ms = clear * 1000 / S.SpeedAt(row.StartMm);
                 if (afterCorner || i == 0) Check(ms >= 1500, "only " + ms + " ms to see an obstacle after a corner" + where);
                 Check(ms >= 900, "only " + ms + " ms between obstacles" + where);
+
+                foreach (long spark in row.SparksMm)
+                    Check(spark > previousEnd && (row.StartMm - spark) * 1000 / S.SpeedAt(row.StartMm) >= 480, "spark too close to something" + where);
 
                 if (row.Kind == RowKind.Corner)
                 {
@@ -323,13 +520,19 @@ public static class RulesTests
 
     private static void HumanLike()
     {
+        int glides = 0;
+        long steps = 0;
         // Sees each row about half a second out and is up to 0.08 s off on every swipe.
         for (ulong seed = 0; seed < 100; seed++)
         {
             if (!Mine(seed)) continue;
             var run = new Run(seed + 100000, S);
             PlayUntil(run, new Pilot(run, S, 5, seed), delegate { return run.Metres >= 20000; });
+            glides += run.Glide == null ? 0 : run.Glide.Number + 1;
+            steps += run.StepNumber;
         }
+        Check(glides > 0, "nobody ever glided");
+        if (_part == 0) Console.WriteLine("        a player who takes every spark glides about every " + steps / 60 / glides + " s");
     }
 
     private static Run RandomRun(ulong seed)
@@ -356,17 +559,20 @@ public static class RulesTests
     private static void Replays()
     {
         var endings = new int[5];
+        int withGlide = 0;
         for (ulong seed = 1; seed <= 1000; seed++)
         {
             if (!Mine(seed)) continue;
             Run original = RandomRun(seed);
             if (original.End == RunEnd.None) continue;
             endings[(int)original.End]++;
+            if (original.Glide != null) withGlide++;
             string text = Replay.From(original, S).ToText();
             Run again = Replay.FromText(text).Play(new Settings(SettingsText));
             Check(again.Score == original.Score && again.StateHash() == original.StateHash() && again.End == original.End,
                 "seed " + seed + " replayed differently");
         }
+        Check(withGlide > 5, "only " + withGlide + " replays had a glide");
         for (int i = 1; i < 5; i++)
             Check(endings[i] > 0, "ending never occurred: " + (RunEnd)i + " (counts " + string.Join(",", endings) + ")");
     }

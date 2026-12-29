@@ -13,7 +13,7 @@ namespace Runner.Rules
         public const int StepsPerSecond = 60;
 
         /// <summary>Raise this whenever rule code changes in a way that alters scores.</summary>
-        public const int RulesVersion = 1;
+        public const int RulesVersion = 2;
 
         public readonly string GameName;
         public readonly string BundleId;
@@ -54,6 +54,38 @@ namespace Runner.Rules
         public readonly int GapPercent;
         public readonly int MinLegMetres;
         public readonly int MaxLegMetres;
+
+        public readonly int DifficultyTopAtMetres;
+        public readonly int SafeLaneEmptyStartPercent;
+        public readonly int SafeLaneEmptyTopPercent;
+        public readonly int OtherLaneEmptyStartPercent;
+        public readonly int OtherLaneEmptyTopPercent;
+
+        public readonly int FullCharge;
+        public readonly int SparkCharge;
+        public readonly int NearMissCharge;
+        public readonly int PerfectTurnCharge;
+        public readonly int PerfectTurnMs;
+        public readonly int NearMissDodgeSteps;
+        public readonly int NearMissMoveSteps;
+
+        public readonly int SparkLinePercent;
+        public readonly int SparksInLine;
+        public readonly int SparkSpacingMm;
+        public readonly int SparkReachMm;
+        public readonly int SparkClearMs;
+
+        public readonly int GlideSteps;
+        public readonly int GlideClimbSteps;
+        public readonly int GlideHeightMm;
+        public readonly int LandingClearMs;
+        public readonly int RingsInGlide;
+        public readonly int FirstRingSteps;
+        public readonly int RingSpacingSteps;
+        public readonly int RingBonusMetres;
+        public readonly int RingReachMm;
+        public readonly int BlockHeightMm;
+        public readonly int HighObstacleTopMm;
 
         /// <summary>Fingerprint of every number that can affect a score (not the names).</summary>
         public readonly ulong Fingerprint;
@@ -114,6 +146,42 @@ namespace Runner.Rules
             MinLegMetres = Number("MinLegMetres", 40, 10000);
             MaxLegMetres = Number("MaxLegMetres", MinLegMetres, 10000);
 
+            DifficultyTopAtMetres = Number("DifficultyTopAtMetres", 1, 100000);
+            SafeLaneEmptyStartPercent = Number("SafeLaneEmptyStartPercent", 0, 100);
+            SafeLaneEmptyTopPercent = Number("SafeLaneEmptyTopPercent", 0, 100);
+            OtherLaneEmptyStartPercent = Number("OtherLaneEmptyStartPercent", 0, 100);
+            OtherLaneEmptyTopPercent = Number("OtherLaneEmptyTopPercent", 0, 100);
+
+            FullCharge = Number("FullCharge", 1, 100000);
+            SparkCharge = Number("SparkCharge", 0, 100000);
+            NearMissCharge = Number("NearMissCharge", 0, 100000);
+            PerfectTurnCharge = Number("PerfectTurnCharge", 0, 100000);
+            PerfectTurnMs = Number("PerfectTurnMs", 0, 5000);
+            NearMissDodgeSteps = Steps("NearMissDodgeMs");
+            NearMissMoveSteps = Steps("NearMissMoveMs");
+
+            SparkLinePercent = Number("SparkLinePercent", 0, 100);
+            SparksInLine = Number("SparksInLine", 1, 30);
+            SparkSpacingMm = Number("SparkSpacingMm", 100, 20000);
+            SparkReachMm = Number("SparkReachMm", 1, LaneWidthMm);
+            SparkClearMs = Number("SparkClearMs", 100, 10000);
+
+            GlideSteps = Steps("GlideMs");
+            GlideClimbSteps = Steps("GlideClimbMs");
+            BlockHeightMm = Number("BlockHeightMm", 1, 20000);
+            HighObstacleTopMm = Number("HighObstacleTopMm", BlockHeightMm, 20000);
+            GlideHeightMm = Number("GlideHeightMm", HighObstacleTopMm + 1, 50000);
+            LandingClearMs = Number("LandingClearMs", 1500, 10000);
+            RingsInGlide = Number("RingsInGlide", 0, 30);
+            FirstRingSteps = Steps("FirstRingMs");
+            RingSpacingSteps = Steps("RingSpacingMs");
+            RingBonusMetres = Number("RingBonusMetres", 0, 1000);
+            RingReachMm = Number("RingReachMm", 1, LaneWidthMm);
+
+            if (GlideClimbSteps >= GlideSteps)
+                throw new FormatException("Settings: the glide must last longer than its climb.");
+            if (RingsInGlide > 0 && FirstRingSteps + (RingsInGlide - 1) * RingSpacingSteps >= GlideSteps)
+                throw new FormatException("Settings: the rings do not fit inside the glide.");
             if (ObstacleHalfWidthMm + PlayerHalfWidthMm >= LaneWidthMm)
                 throw new FormatException("Settings: obstacles are so wide they would hit you in the next lane.");
 
@@ -137,6 +205,24 @@ namespace Runner.Rules
         {
             if (tick <= 0 || tick >= JumpSteps) return 0;
             return (int)(4L * JumpHeightMm * tick * (JumpSteps - tick) / ((long)JumpSteps * JumpSteps));
+        }
+
+        /// <summary>Feet height in mm, a given number of steps into a glide: a quick climb, then a long swoop down.</summary>
+        public int GlideHeightAt(int tick)
+        {
+            if (tick <= 0 || tick >= GlideSteps) return 0;
+            long left, span;
+            if (tick < GlideClimbSteps) { left = GlideClimbSteps - tick; span = GlideClimbSteps; }
+            else { left = tick - GlideClimbSteps; span = GlideSteps - GlideClimbSteps; }
+            return (int)(GlideHeightMm - GlideHeightMm * left * left / (span * span));
+        }
+
+        /// <summary>A percentage that moves steadily from one value to another as the course gets harder.</summary>
+        public int Harder(int startPercent, int topPercent, long mm)
+        {
+            long full = (long)DifficultyTopAtMetres * 1000;
+            if (mm > full) mm = full;
+            return startPercent + (int)((topPercent - startPercent) * mm / full);
         }
 
         private static Dictionary<string, string> Parse(string text)

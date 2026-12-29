@@ -19,7 +19,14 @@ namespace Runner.Rules
         Slid = 16,
         TurnAccepted = 32,
         Stumbled = 64,
-        Ended = 128
+        Ended = 128,
+        SparkTaken = 256,
+        NearMiss = 512,
+        PerfectTurn = 1024,
+        BoltFull = 2048,
+        GlideStarted = 4096,
+        RingTaken = 8192,
+        GlideEnded = 16384
     }
 
     public struct RecordedSwipe
@@ -52,6 +59,10 @@ namespace Runner.Rules
         private int _rowCursor;         // first row not yet fully behind us
         private int _hitRow = -1;       // obstacle we already bounced off
         private int _hitSlot;
+        private int _glideTick = -1;
+        private int _glides;
+        private bool _turnedForPlayer;  // the current corner was taken without a swipe
+        private readonly int[] _inPathStep = { -100000, -100000, -100000 };   // when we last faced each lane's obstacle
 
         public readonly ulong Seed;
         public readonly Course Course;
@@ -63,12 +74,25 @@ namespace Runner.Rules
         public RunEnd End { get; private set; }
         public StepEvents Events { get; private set; }
 
+        /// <summary>0 to Settings.FullCharge. When full, the next jump becomes a glide.</summary>
+        public int Charge { get; private set; }
+        public int BonusMetres { get; private set; }
+        /// <summary>The current glide, or the latest one, or null.</summary>
+        public Glide Glide { get; private set; }
+
         public long PositionMm { get { return _pos / Fps; } }
         public int Metres { get { return (int)(_pos / Fps / 1000); } }
-        public int Score { get { return Metres; } }
+        public int Score { get { return Metres + BonusMetres; } }
         public int SideMm { get { return (int)(_side / _s.LaneChangeSteps); } }
-        public int HeightMm { get { return _jumpTick < 0 ? 0 : _s.JumpHeightAt(_jumpTick); } }
-        public bool InAir { get { return _jumpTick >= 0; } }
+        public int HeightMm
+        {
+            get { return _glideTick >= 0 ? _s.GlideHeightAt(_glideTick) : _jumpTick >= 0 ? _s.JumpHeightAt(_jumpTick) : 0; }
+        }
+        public bool InAir { get { return _jumpTick >= 0 || _glideTick >= 0; } }
+        public bool Gliding { get { return _glideTick >= 0; } }
+        /// <summary>Steps since launch, or -1 when not gliding.</summary>
+        public int GlideTick { get { return _glideTick; } }
+        public bool BoltIsFull { get { return Charge >= _s.FullCharge; } }
         public bool Sliding { get { return _slideTick >= 0; } }
         public int StepsPastEdge { get { return _stepsPastEdge; } }
         public int SpeedMmPerSec { get { return _s.SpeedAt(PositionMm); } }
@@ -113,6 +137,8 @@ namespace Runner.Rules
             CheckGap(landed);
             UseRememberedSwipes();
             CheckObstacles(before, sideBefore);
+            CollectSparks(before);
+            CollectRing();
 
             if (StumbleStepsLeft > 0) StumbleStepsLeft--;
             if (_jumpMemory > 0) _jumpMemory--;
@@ -142,10 +168,19 @@ namespace Runner.Rules
         private void Sideways(int direction)
         {
             Row corner = NextRowIfCorner();
+            // Swiping for a corner that was just taken for you must not throw you sideways.
+            if (corner != null && _turnedForPlayer && !Gliding && corner.TurnDirection == direction) return;
+            // In a glide, swipes steer, unless the corner comes after the landing.
+            if (corner != null && Gliding && corner.StartMm < Glide.LandMm) corner = null;
             bool matches = corner != null && !TurnReady && corner.TurnDirection == direction;
             if (matches && InTurnWindow(corner))
             {
                 AcceptTurn();
+                if (Math.Abs(PositionMm - corner.StartMm) <= (long)SpeedMmPerSec * _s.PerfectTurnMs / 1000)
+                {
+                    Events |= StepEvents.PerfectTurn;
+                    AddCharge(_s.PerfectTurnCharge);
+                }
                 return;
             }
             // Too early for the corner: move a lane as usual, but remember it as a turn too.
@@ -165,9 +200,17 @@ namespace Runner.Rules
         {
             _jumpMemory = 0;
             _slideTick = -1;
-            _jumpTick = 0;
             _stepsPastEdge = 0;
             Events |= StepEvents.Jumped;
+            if (!BoltIsFull)
+            {
+                _jumpTick = 0;
+                return;
+            }
+            Charge = 0;
+            _glideTick = 0;
+            Glide = Glide.Launch(_s, Course, Seed, _glides++, _pos, _rowCursor);
+            Events |= StepEvents.GlideStarted;
         }
 
         private void StartSlide()
@@ -209,6 +252,12 @@ namespace Runner.Rules
                 landed = true;
                 Events |= StepEvents.Landed;
             }
+            if (_glideTick >= 0 && ++_glideTick >= _s.GlideSteps)
+            {
+                _glideTick = -1;
+                landed = true;
+                Events |= StepEvents.Landed | StepEvents.GlideEnded;
+            }
             if (_slideTick >= 0 && ++_slideTick >= _s.SlideSteps && !UnderHighObstacle())
                 _slideTick = -1;
             return landed;
@@ -225,6 +274,7 @@ namespace Runner.Rules
                 {
                     // A corner is only finished if it was turned; CheckCorner ends the run otherwise.
                     TurnReady = false;
+                    _turnedForPlayer = false;
                     _turnMemory = 0;
                 }
                 _rowCursor++;
@@ -248,6 +298,12 @@ namespace Runner.Rules
             Row corner = NextRowIfCorner();
             if (corner == null || TurnReady) return;
             if (_turnMemory > 0 && InTurnWindow(corner)) AcceptTurn();
+            else if (PositionMm >= corner.StartMm && (Gliding || Glide != null && corner.StartMm < Glide.SafeUntilMm))
+            {
+                // Flying over it, or just landed: follow the path without needing a swipe.
+                AcceptTurn();
+                _turnedForPlayer = true;
+            }
             else if (PositionMm > corner.StartMm + _s.TurnLateMm) Finish(RunEnd.MissedTurn);
         }
 
@@ -255,7 +311,7 @@ namespace Runner.Rules
         {
             if (End != RunEnd.None) return;
             Row row = Course[_rowCursor];
-            bool overGap = !InAir && row.Kind == RowKind.Gap && row.Index != _forgivenGap
+            bool overGap = !InAir && row.Kind == RowKind.Gap && !row.Cleared && row.Index != _forgivenGap
                            && PositionMm >= row.StartMm;
             if (!overGap)
             {
@@ -274,7 +330,7 @@ namespace Runner.Rules
         private bool UnderHighObstacle()
         {
             Row row = Course[_rowCursor];
-            if (row.Kind != RowKind.Obstacles) return false;
+            if (row.Kind != RowKind.Obstacles || row.Cleared) return false;
             for (int slot = 0; slot < 3; slot++)
                 if (row.Hazards[slot] == Hazard.High && Alongside(row, slot, PositionMm) && TouchesSide(slot, SideMm))
                     return true;
@@ -301,8 +357,8 @@ namespace Runner.Rules
             {
                 case Hazard.None: return true;
                 case Hazard.Low: return InAir && HeightMm >= _s.LowObstacleHeightMm;
-                case Hazard.High: return Sliding && !InAir;
-                default: return false;
+                case Hazard.High: return Sliding && !InAir || Gliding && HeightMm >= _s.HighObstacleTopMm;
+                default: return Gliding && HeightMm >= _s.BlockHeightMm;
             }
         }
 
@@ -310,7 +366,13 @@ namespace Runner.Rules
         {
             if (End != RunEnd.None) return;
             Row row = Course[_rowCursor];
-            if (row.Kind != RowKind.Obstacles || PositionMm < row.StartMm) return;
+            if (row.Kind != RowKind.Obstacles || row.Cleared) return;
+            if (PositionMm < row.StartMm)
+            {
+                for (int slot = 0; slot < 3; slot++)
+                    if (row.Hazards[slot] != Hazard.None && TouchesSide(slot, SideMm)) _inPathStep[slot] = StepNumber;
+                return;
+            }
 
             // Once clear of an obstacle we bounced off, it can hit us again.
             if (_hitRow == row.Index && !TouchesSide(_hitSlot, SideMm)) _hitRow = -1;
@@ -346,6 +408,60 @@ namespace Runner.Rules
                 }
                 return;
             }
+            if (before < row.StartMm) CheckNearMiss(row);
+        }
+
+        /// <summary>Reached a row unharmed. Was it a last-moment escape?</summary>
+        private void CheckNearMiss(Row row)
+        {
+            if (Gliding) return;
+            for (int slot = 0; slot < 3; slot++)
+            {
+                Hazard hazard = row.Hazards[slot];
+                if (hazard == Hazard.None) continue;
+                bool close = !TouchesSide(slot, SideMm) ? StepNumber - _inPathStep[slot] <= _s.NearMissDodgeSteps
+                           : hazard == Hazard.Low ? _jumpTick <= _s.NearMissMoveSteps
+                           : _slideTick <= _s.NearMissMoveSteps;
+                if (!close) continue;
+                Events |= StepEvents.NearMiss;
+                AddCharge(_s.NearMissCharge);
+                return;
+            }
+        }
+
+        // ----------------------------------------------------- bolt charge
+
+        private void AddCharge(int amount)
+        {
+            if (Gliding || BoltIsFull) return;
+            Charge = Math.Min(_s.FullCharge, Charge + amount);
+            if (BoltIsFull) Events |= StepEvents.BoltFull;
+        }
+
+        private void CollectSparks(long before)
+        {
+            if (End != RunEnd.None || Gliding) return;
+            Row row = Course[_rowCursor];
+            if (Math.Abs(SideMm - CentreOf(row.SparkSlot)) > _s.SparkReachMm) return;
+            for (int i = 0; i < row.SparksMm.Length; i++)
+            {
+                if (row.SparksMm[i] <= before || row.SparksMm[i] > PositionMm) continue;
+                row.SparksTaken |= 1 << i;
+                Events |= StepEvents.SparkTaken;
+                AddCharge(_s.SparkCharge);
+            }
+        }
+
+        private void CollectRing()
+        {
+            if (End != RunEnd.None || !Gliding) return;
+            foreach (Ring ring in Glide.Rings)
+            {
+                if (ring.Tick != _glideTick || Math.Abs(SideMm - CentreOf(ring.Slot)) > _s.RingReachMm) continue;
+                ring.Taken = true;
+                BonusMetres += _s.RingBonusMetres;
+                Events |= StepEvents.RingTaken;
+            }
         }
 
         private bool LaneIsOpen(Row row, int slot)
@@ -377,7 +493,8 @@ namespace Runner.Rules
                 ulong h = 14695981039346656037UL;
                 long[] parts = {
                     StepNumber, _pos, _side, TargetLane, _jumpTick, _slideTick, _jumpMemory, _slideMemory,
-                    _turnMemory, _stepsPastEdge, _rowCursor, _forgivenGap, _hitRow, _hitSlot, StumbleStepsLeft, TurnReady ? 1 : 0, (int)End
+                    _turnMemory, _stepsPastEdge, _rowCursor, _forgivenGap, _hitRow, _hitSlot, StumbleStepsLeft, TurnReady ? 1 : 0, (int)End,
+                    Charge, BonusMetres, _glideTick, _glides, _turnedForPlayer ? 1 : 0
                 };
                 for (int i = 0; i < parts.Length; i++) h = (h ^ (ulong)parts[i]) * 1099511628211UL;
                 return h;

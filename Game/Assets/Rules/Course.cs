@@ -29,6 +29,17 @@ namespace Runner.Rules
         /// <summary>Obstacles only, by lane slot: 0 = left, 1 = middle, 2 = right.</summary>
         public readonly Hazard[] Hazards = new Hazard[3];
         public readonly int[] LengthsMm = new int[3];
+
+        /// <summary>Swept away to make a safe landing: obstacles are gone and a gap is bridged.</summary>
+        public bool Cleared;
+
+        /// <summary>Sparks in the clear space before this row. All in one lane.</summary>
+        public long[] SparksMm = NoSparks;
+        public int SparkSlot;
+        /// <summary>One bit for each spark already collected.</summary>
+        public int SparksTaken;
+
+        private static readonly long[] NoSparks = new long[0];
     }
 
     /// <summary>Small random-number maker that gives identical results on every device.</summary>
@@ -65,6 +76,7 @@ namespace Runner.Rules
     {
         private readonly Settings _s;
         private readonly Dice _dice;
+        private readonly Dice _sparkDice;       // separate, so changing sparks never moves an obstacle
         private readonly List<Row> _rows = new List<Row>();
         private long _cursorMm;
         private long _nextCornerMm;
@@ -76,6 +88,7 @@ namespace Runner.Rules
         {
             _s = settings;
             _dice = new Dice(seed);
+            _sparkDice = new Dice(seed ^ 0x5BA2C5BA2C5BA2C5UL);
             _nextCornerMm = LegLength();
         }
 
@@ -98,10 +111,12 @@ namespace Runner.Rules
         /// Distance covered in at least the given time from this point. Uses the
         /// speed further ahead, so speeding up never makes the time shorter.
         /// </summary>
-        private long DistanceFor(int ms, long fromMm)
+        private long DistanceFor(int ms, long fromMm) { return DistanceFor(_s, ms, fromMm); }
+
+        internal static long DistanceFor(Settings s, int ms, long fromMm)
         {
-            long guess = (long)_s.TopSpeed * ms / 1000;
-            return (long)_s.SpeedAt(fromMm + guess) * ms / 1000 + 1;
+            long guess = (long)s.TopSpeed * ms / 1000;
+            return (long)s.SpeedAt(fromMm + guess) * ms / 1000 + 1;
         }
 
         private int SpacingMs(long mm)
@@ -112,6 +127,33 @@ namespace Runner.Rules
         }
 
         private Row Build(int index)
+        {
+            long clearFrom = _cursorMm;
+            Row row = BuildRow(index);
+            AddSparks(row, clearFrom);
+            return row;
+        }
+
+        private void AddSparks(Row row, long clearFrom)
+        {
+            // Always roll the same dice, so one line of sparks never changes the next.
+            bool wanted = _sparkDice.Range(1, 100) <= _s.SparkLinePercent;
+            int slot = _sparkDice.Range(0, 2);
+            int place = _sparkDice.Range(0, 100);
+            if (!wanted) return;
+
+            long length = (long)(_s.SparksInLine - 1) * _s.SparkSpacingMm;
+            long first = clearFrom + 1000;
+            long last = row.StartMm - DistanceFor(_s.SparkClearMs, clearFrom);
+            if (last - first < length) return;
+
+            first += (last - first - length) * place / 100;
+            row.SparkSlot = slot;
+            row.SparksMm = new long[_s.SparksInLine];
+            for (int i = 0; i < row.SparksMm.Length; i++) row.SparksMm[i] = first + (long)i * _s.SparkSpacingMm;
+        }
+
+        private Row BuildRow(int index)
         {
             int wait = index == 0 ? _s.FirstObstacleMs
                      : _afterCorner ? _s.ClearAfterCornerMs
@@ -170,15 +212,20 @@ namespace Runner.Rules
             if (_safeSlot < 0) _safeSlot = 0;
             if (_safeSlot > 2) _safeSlot = 2;
 
+            int safeEmpty = _s.Harder(_s.SafeLaneEmptyStartPercent, _s.SafeLaneEmptyTopPercent, row.StartMm);
+            int otherEmpty = _s.Harder(_s.OtherLaneEmptyStartPercent, _s.OtherLaneEmptyTopPercent, row.StartMm);
             bool empty = true;
             for (int slot = 0; slot < 3; slot++)
             {
                 int roll = _dice.Range(1, 100);
                 Hazard hazard;
                 if (slot == _safeSlot)
-                    hazard = roll <= 45 ? Hazard.None : roll <= 73 ? Hazard.Low : Hazard.High;
+                    hazard = roll <= safeEmpty ? Hazard.None
+                           : roll <= safeEmpty + (100 - safeEmpty) / 2 ? Hazard.Low : Hazard.High;
                 else
-                    hazard = roll <= 25 ? Hazard.None : roll <= 65 ? Hazard.Block : roll <= 83 ? Hazard.Low : Hazard.High;
+                    hazard = roll <= otherEmpty ? Hazard.None
+                           : roll <= otherEmpty + (100 - otherEmpty) * 53 / 100 ? Hazard.Block
+                           : roll <= otherEmpty + (100 - otherEmpty) * 77 / 100 ? Hazard.Low : Hazard.High;
                 row.Hazards[slot] = hazard;
                 if (hazard != Hazard.None) empty = false;
             }
