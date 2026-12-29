@@ -109,11 +109,16 @@ jobs:
             -executeMethod BuildTools.BuildIOS -logFile "$log" >/dev/null 2>&1 &
           unity=$!
           start=$SECONDS
+          size=0
+          moved=$SECONDS
           while kill -0 $unity 2>/dev/null; do
             sleep "${WAIT:-60}"
             echo "$(( (SECONDS - start) / 60 )) min, $(wc -l <"$log" | tr -d ' ') lines: $(tail -n 200 "$log" | safe | grep -v '^[[:space:]]*$' | tail -n 1 || true)"
-            if [ $((SECONDS - start)) -gt "${LIMIT:-2700}" ]; then
-              echo "::error::Unity ran out of time. The last lines of its log and what was running:"
+            now=$(wc -c <"$log")
+            [ "$now" = "$size" ] || { size=$now; moved=$SECONDS; }
+            # Stop after 45 minutes, or 6 minutes with nothing new in the log.
+            if [ $((SECONDS - start)) -gt "${LIMIT:-2700}" ] || [ $((SECONDS - moved)) -gt "${QUIET:-360}" ]; then
+              echo "::error::Unity got stuck or ran out of time. The last lines of its log and what was running:"
               tail -n 300 "$log" | safe | tail -n 60 || true
               ps -Ao pcpu,etime,comm | sort -rn | head -n 12 || true
               kill -9 $unity
