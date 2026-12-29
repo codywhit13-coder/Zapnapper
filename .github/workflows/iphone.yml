@@ -102,9 +102,26 @@ jobs:
         if: env.HAS_UNITY == 'true'
         run: |
           log="$RUNNER_TEMP/unity.log"
-          if ! "$UNITY_APP/Contents/MacOS/Unity" -batchmode -nographics -quit \
-              -projectPath "$PWD/Game" -buildTarget iOS -executeMethod BuildTools.BuildIOS -logFile "$log" >/dev/null 2>&1; then
-            grep -nE 'error|Error|Exception|failed|Failed|No valid' "$log" | grep -viE 'token|serial' | cut -c1-400 | tail -40 || true
+          : >"$log"
+          # This log is public, so lines about accounts and licences are left out.
+          safe() { grep -viE 'licen[sc]|token|serial|user|email|@|password' | cut -c1-300; }
+          "$UNITY_APP/Contents/MacOS/Unity" -batchmode -nographics -quit -projectPath "$PWD/Game" -buildTarget iOS \
+            -executeMethod BuildTools.BuildIOS -logFile "$log" >/dev/null 2>&1 &
+          unity=$!
+          start=$SECONDS
+          while kill -0 $unity 2>/dev/null; do
+            sleep "${WAIT:-60}"
+            echo "$(( (SECONDS - start) / 60 )) min, $(wc -l <"$log" | tr -d ' ') lines: $(tail -n 200 "$log" | safe | grep -v '^[[:space:]]*$' | tail -n 1 || true)"
+            if [ $((SECONDS - start)) -gt "${LIMIT:-2700}" ]; then
+              echo "::error::Unity ran out of time. The last lines of its log and what was running:"
+              tail -n 300 "$log" | safe | tail -n 60 || true
+              ps -Ao pcpu,etime,comm | sort -rn | head -n 12 || true
+              kill -9 $unity
+              exit 1
+            fi
+          done
+          if ! wait $unity; then
+            grep -nE 'error|Error|Exception|failed|Failed|No valid' "$log" | safe | tail -n 40 || true
             echo "::error::Unity could not build the game."
             exit 1
           fi
