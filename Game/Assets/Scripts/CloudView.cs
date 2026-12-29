@@ -76,13 +76,15 @@ namespace Runner.Game
             float danger = run.StumbleStepsLeft / (float)settings.StumbleSteps;
             float gettingAway = 1f - Mathf.Clamp01(run.StepNumber / 150f);
 
-            float back = FarBack, height = 0.7f;
+            float back = FarBack, height = -0.9f;     // low, so it slips out of view as it falls behind
             if (gettingAway > 0f) { back = Mathf.Lerp(FarBack, 4.5f, gettingAway); height = 0.9f; }
             if (danger > 0f) { back = Mathf.Lerp(6.5f, 2.9f, danger); height = 0.55f; }
             if (run.Gliding)
             {
+                // Right behind you in the air, then drops away so the landing is easy to see.
+                bool landing = run.GlideTick > settings.GlideSteps - 75;
                 back = 3.4f;
-                height = Mathf.Max(0.7f, hero.y - 2.1f);
+                height = landing ? -1.6f : Mathf.Max(0.7f, hero.y - 2.1f);
             }
             // Surges in fast, falls back slowly.
             _back = Mathf.MoveTowards(_back, back, dt * (back < _back ? 26f : 7f));

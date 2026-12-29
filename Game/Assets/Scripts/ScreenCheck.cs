@@ -94,6 +94,7 @@ namespace Runner.Game
             yield return Until("23-first-ring", glide, r => r.GlideTick == _settings.FirstRingSteps - 14);
             yield return Until("24-mid-glide", glide, r => r.GlideTick == _settings.FirstRingSteps + 2 * _settings.RingSpacingSteps + 4);
             yield return Until("25-coming-down", glide, r => r.GlideTick == _settings.GlideSteps - 40);
+            yield return Until("25-touchdown", glide, r => r.GlideTick == _settings.GlideSteps - 3);
             yield return Until("26-landed", glide, r => r.Glide != null && !r.Gliding && r.PositionMm > r.Glide.LandMm + 3000);
 
             // Glides that pass a corner, and one that lands where a gap used to be.
