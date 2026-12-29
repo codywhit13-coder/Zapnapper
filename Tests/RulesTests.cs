@@ -38,6 +38,8 @@ public static class RulesTests
         Test("A second stumble after 8 s is forgiven", StumbleExpires);
         Test("Sparks add 2, near misses 8 and perfect turns 10, up to 100", ChargeAmounts);
         Test("A last-moment dodge is a near miss, an early one is not", NearMisses);
+        Test("Wiggling beside an obstacle or sliding twice earns nothing", NoFarming);
+        Test("Turns just after a landing pay once and never while in the air", TurnsAfterLanding);
         Test("A full bolt turns the next jump into a 4-second glide, then it is empty", GlideBasics);
         Test("Each ring is worth 25 m and never changes your speed", RingScores);
         Test("The course gets harder, then stays steady", GetsHarder);
@@ -329,6 +331,85 @@ public static class RulesTests
         }
     }
 
+    private static void NoFarming()
+    {
+        Row row;
+        Run run = ReachRow(delegate(Row o)
+        {
+            return o.Kind == RowKind.Obstacles && o.Hazards[0] == Hazard.None && o.Hazards[1] == Hazard.Block;
+        }, 1000, out row);
+        while (run.TargetLane != -1) { run.Input(Swipe.Left); run.Step(); }
+        while (run.PositionMm + (long)run.SpeedMmPerSec * 300 / 1000 < row.StartMm) run.Step();
+        run.Input(Swipe.Right);
+        Coast(run, 5);
+        run.Input(Swipe.Left);
+        while (run.PositionMm < row.EndMm)
+        {
+            run.Step();
+            Check((run.Events & (StepEvents.NearMiss | StepEvents.Stumbled)) == 0 && run.End == RunEnd.None, "wiggle: " + run.Events + " " + run.End);
+        }
+
+        foreach (bool twice in new[] { true, false })
+        {
+            run = ReachRow(delegate(Row o) { return o.Kind == RowKind.Obstacles && o.Hazards[1] == Hazard.High; }, 1000, out row);
+            while (run.TargetLane != 0) { run.Input(run.TargetLane < 0 ? Swipe.Right : Swipe.Left); run.Step(); }
+            while (run.PositionMm + (long)run.SpeedMmPerSec * 400 / 1000 < row.StartMm) run.Step();
+            if (twice) run.Input(Swipe.Down);
+            while (run.PositionMm + (long)run.SpeedMmPerSec * 120 / 1000 < row.StartMm) run.Step();
+            run.Input(Swipe.Down);
+            bool near = false;
+            while (run.PositionMm < row.EndMm) { run.Step(); near |= (run.Events & StepEvents.NearMiss) != 0; }
+            Check(run.End == RunEnd.None && near == !twice, (twice ? "double" : "late single") + " slide: near miss " + near + ", " + run.End);
+        }
+    }
+
+    private static void TurnsAfterLanding()
+    {
+        Settings quick = QuickCharge();
+        int after = 0, inAir = 0;
+        for (ulong seed = 1; seed <= 400; seed++)
+        {
+            var run = new Run(seed, quick);
+            var pilot = new Pilot(run, quick, 0, 0);
+            while (run.Metres < 4000 && run.End == RunEnd.None)
+            {
+                Row row = run.Course[run.NextRowIndex];
+                Glide g = run.Glide;
+                bool safeCorner = g != null && row.Kind == RowKind.Corner && row.StartMm >= g.LandMm && row.StartMm < g.SafeUntilMm;
+                if (!safeCorner) { pilot.Think(); run.Step(); continue; }
+
+                Swipe turn = row.TurnDirection < 0 ? Swipe.Left : Swipe.Right;
+                if (run.Gliding && row.StartMm - run.PositionMm > run.SpeedMmPerSec / 10) { run.Step(); continue; }
+                if (run.Gliding)
+                {
+                    // Swiped for the corner in the last moments of the glide: it turns, but pays nothing.
+                    run.Input(turn);
+                    run.Step();
+                    Check((run.Events & StepEvents.TurnAccepted) != 0 && (run.Events & StepEvents.PerfectTurn) == 0 && run.Charge == 0,
+                        "turn from the air: " + run.Events + ", charge " + run.Charge);
+                    inAir++;
+                }
+                else
+                {
+                    if (run.TurnReady) { run.Step(); continue; }
+                    while (run.PositionMm < row.StartMm + 300) run.Step();
+                    int lane = run.TargetLane, paid = 0;
+                    for (int i = 0; i < 3; i++)
+                    {
+                        run.Input(turn);
+                        run.Step();
+                        if ((run.Events & StepEvents.PerfectTurn) != 0) paid++;
+                    }
+                    Check(paid == 1, "a perfect turn just after the edge paid " + paid + " times, seed " + seed);
+                    Check(run.TargetLane == lane, "swiping for a finished corner moved a lane");
+                    after++;
+                }
+                while (run.PositionMm < row.EndMm) run.Step();
+            }
+        }
+        Check(after > 20 && inAir > 2, "too few to test: " + after + " after landing, " + inAir + " in the air");
+    }
+
     private static void GlideBasics()
     {
         Settings quick = QuickCharge();
@@ -602,7 +683,11 @@ public static class RulesTests
         }
         Check(refused >= 220, "only " + refused + " of 300 edits refused (" + changed + " changed)");
 
-        string[] junk = { "", "hello", "R1|x|y|z|", "R1|1|1|10|5Q", text + ",9X", "R2" + text.Substring(2) };
+        string[] junk = { "", "hello", "R1|x|y|z|", "R1|1|1|10|5Q", text + ",9X", "R2" + text.Substring(2),
+            "R1|11112222333344445|1|10|", "R1|1|1|99999999999|", text + ",99999999999L", text + new string(',', Replay.MaxTextLength),
+            Replay.From(original, S).ToText().Replace("|" + original.Swipes[0].Step + "LRUD"[(int)original.Swipes[0].Swipe],
+                "|" + original.Swipes[0].Step + "U," + original.Swipes[0].Step + "U," + original.Swipes[0].Step + "U," + original.Swipes[0].Step + "U,"
+                + original.Swipes[0].Step + "LRUD"[(int)original.Swipes[0].Swipe]) };
         foreach (string j in junk)
         {
             bool threw = false;

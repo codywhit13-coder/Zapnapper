@@ -29,6 +29,8 @@ namespace Runner.Game
         public static readonly Color Wing = Rgb(0xFF, 0x8F, 0xB8);
         public static readonly Color Cloud = Rgb(0xA9, 0xA4, 0xBE);
 
+        private const int SpareBoxes = 400;
+
         private readonly Shader _shader;
         private readonly Mesh[] _meshes = new Mesh[3];
         private readonly Dictionary<Color, Material> _materials = new Dictionary<Color, Material>();
@@ -48,6 +50,8 @@ namespace Runner.Game
             _meshes[0] = MeshOf(PrimitiveType.Cube);
             _meshes[1] = MeshOf(PrimitiveType.Sphere);
             _meshes[2] = MeshOf(PrimitiveType.Capsule);
+            // Made up front, so the first glide does not have to create its rings in one go.
+            for (int i = 0; i < SpareBoxes; i++) ReturnBox(Make(0, Ring, _root));
             Shader.SetGlobalColor("_RunnerSky", Sky);
             Shader.SetGlobalVector("_RunnerHaze", new Vector4(70f, 145f, 0f, 0f));
         }

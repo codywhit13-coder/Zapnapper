@@ -62,7 +62,9 @@ namespace Runner.Rules
         private int _glideTick = -1;
         private int _glides;
         private bool _turnedForPlayer;  // the current corner was taken without a swipe
-        private readonly int[] _inPathStep = { -100000, -100000, -100000 };   // when we last faced each lane's obstacle
+        private int _perfectCorner = -1;    // corner already rewarded, so it pays only once
+        private int _slideBegan;            // swiping down again does not make a slide "last moment"
+        private readonly int[] _inPathStep = { -100000, -100000, -100000 };   // when we last ran straight at each lane's obstacle
 
         public readonly ulong Seed;
         public readonly Course Course;
@@ -106,10 +108,13 @@ namespace Runner.Rules
             Course = new Course(seed, settings);
         }
 
+        /// <summary>More swipes than this in one step are ignored. No hand is that fast.</summary>
+        public const int MaxSwipesPerStep = 4;
+
         /// <summary>Record a swipe. It takes effect on the next step.</summary>
         public void Input(Swipe swipe)
         {
-            if (End != RunEnd.None) return;
+            if (End != RunEnd.None || _pending.Count >= MaxSwipesPerStep) return;
             RecordedSwipe r;
             r.Step = StepNumber + 1;
             r.Swipe = swipe;
@@ -169,18 +174,18 @@ namespace Runner.Rules
         {
             Row corner = NextRowIfCorner();
             // Swiping for a corner that was just taken for you must not throw you sideways.
-            if (corner != null && _turnedForPlayer && !Gliding && corner.TurnDirection == direction) return;
+            if (corner != null && _turnedForPlayer && !Gliding && corner.TurnDirection == direction)
+            {
+                if (corner.StartMm >= Glide.LandMm) RewardPerfectTurn(corner);
+                return;
+            }
             // In a glide, swipes steer, unless the corner comes after the landing.
             if (corner != null && Gliding && corner.StartMm < Glide.LandMm) corner = null;
             bool matches = corner != null && !TurnReady && corner.TurnDirection == direction;
             if (matches && InTurnWindow(corner))
             {
                 AcceptTurn();
-                if (Math.Abs(PositionMm - corner.StartMm) <= (long)SpeedMmPerSec * _s.PerfectTurnMs / 1000)
-                {
-                    Events |= StepEvents.PerfectTurn;
-                    AddCharge(_s.PerfectTurnCharge);
-                }
+                RewardPerfectTurn(corner);
                 return;
             }
             // Too early for the corner: move a lane as usual, but remember it as a turn too.
@@ -194,6 +199,15 @@ namespace Runner.Rules
             }
             TargetLane = lane;
             Events |= StepEvents.LaneChanged;
+        }
+
+        private void RewardPerfectTurn(Row corner)
+        {
+            if (Gliding || _perfectCorner == corner.Index) return;
+            if (Math.Abs(PositionMm - corner.StartMm) > (long)SpeedMmPerSec * _s.PerfectTurnMs / 1000) return;
+            _perfectCorner = corner.Index;
+            Events |= StepEvents.PerfectTurn;
+            AddCharge(_s.PerfectTurnCharge);
         }
 
         private void StartJump()
@@ -216,6 +230,7 @@ namespace Runner.Rules
         private void StartSlide()
         {
             _slideMemory = 0;
+            if (_slideTick < 0) _slideBegan = StepNumber;
             _slideTick = 0;
             Events |= StepEvents.Slid;
         }
@@ -370,7 +385,7 @@ namespace Runner.Rules
             if (PositionMm < row.StartMm)
             {
                 for (int slot = 0; slot < 3; slot++)
-                    if (row.Hazards[slot] != Hazard.None && TouchesSide(slot, SideMm)) _inPathStep[slot] = StepNumber;
+                    if (row.Hazards[slot] != Hazard.None && SideMm == CentreOf(slot)) _inPathStep[slot] = StepNumber;
                 return;
             }
 
@@ -421,7 +436,7 @@ namespace Runner.Rules
                 if (hazard == Hazard.None) continue;
                 bool close = !TouchesSide(slot, SideMm) ? StepNumber - _inPathStep[slot] <= _s.NearMissDodgeSteps
                            : hazard == Hazard.Low ? _jumpTick <= _s.NearMissMoveSteps
-                           : _slideTick <= _s.NearMissMoveSteps;
+                           : StepNumber - _slideBegan <= _s.NearMissMoveSteps;
                 if (!close) continue;
                 Events |= StepEvents.NearMiss;
                 AddCharge(_s.NearMissCharge);
@@ -494,7 +509,8 @@ namespace Runner.Rules
                 long[] parts = {
                     StepNumber, _pos, _side, TargetLane, _jumpTick, _slideTick, _jumpMemory, _slideMemory,
                     _turnMemory, _stepsPastEdge, _rowCursor, _forgivenGap, _hitRow, _hitSlot, StumbleStepsLeft, TurnReady ? 1 : 0, (int)End,
-                    Charge, BonusMetres, _glideTick, _glides, _turnedForPlayer ? 1 : 0
+                    Charge, BonusMetres, _glideTick, _glides, _turnedForPlayer ? 1 : 0,
+                    _perfectCorner, _slideBegan
                 };
                 for (int i = 0; i < parts.Length; i++) h = (h ^ (ulong)parts[i]) * 1099511628211UL;
                 return h;

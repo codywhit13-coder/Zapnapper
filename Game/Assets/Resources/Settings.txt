@@ -81,8 +81,8 @@ NearMissCharge = 8
 PerfectTurnCharge = 10
 # A turn swiped within this long of the corner's edge, before or after, is perfect.
 PerfectTurnMs = 120
-# Leaving an obstacle's path this shortly before it arrives is a near miss...
-NearMissDodgeMs = 250
+# Swiping out of an obstacle's lane this shortly before it arrives is a near miss...
+NearMissDodgeMs = 330
 # ...and so is starting a jump or slide this shortly before it.
 NearMissMoveMs = 170
 
