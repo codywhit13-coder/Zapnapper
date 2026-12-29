@@ -11,6 +11,12 @@ name: iPhone build
 
 on:
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Which of GitHub's free Macs to use. If the wait is long, try another.
+        type: choice
+        options: [macos-26, macos-26-intel]
+        default: macos-26
 
 permissions:
   contents: read
@@ -23,7 +29,7 @@ env:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac }}
     timeout-minutes: 120
     defaults:
       run:
@@ -42,12 +48,16 @@ jobs:
       - name: Install Unity with iPhone support
         timeout-minutes: 30
         run: |
+          df -h /
           unity install "$UNITY_VERSION" --yes --accept-eula --module ios
           unity terms accept "$UNITY_VERSION" --yes
           xcodebuild -version
+          # The folder name can differ between Apple-chip and Intel Macs.
+          app=$(ls -d "/Applications/Unity/Hub/Editor/$UNITY_VERSION"*/Unity.app | head -1)
+          echo "UNITY_APP=$app" >>"$GITHUB_ENV"
           df -h /
           find /Applications/Unity -type f -name Unity.Licensing.Client
-          ls "/Applications/Unity/Hub/Editor/$UNITY_VERSION/PlaybackEngines"
+          ls "$(dirname "$app")/PlaybackEngines"
 
       - name: Stop here if there is no Unity sign-in
         if: env.HAS_UNITY != 'true'
@@ -60,7 +70,7 @@ jobs:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         run: |
-          client=$(find "/Applications/Unity/Hub/Editor/$UNITY_VERSION" -type f -name Unity.Licensing.Client | head -1)
+          client=$(find "$UNITY_APP" -type f -name Unity.Licensing.Client | head -1)
           for try in 1 2 3; do
             # The time limit is there because this tool can wait for ever.
             perl -e 'alarm shift; exec @ARGV' 120 "$client" --activate-ulf --include-personal \
@@ -77,7 +87,7 @@ jobs:
         if: env.HAS_UNITY == 'true'
         run: |
           log="$RUNNER_TEMP/unity.log"
-          if ! "/Applications/Unity/Hub/Editor/$UNITY_VERSION/Unity.app/Contents/MacOS/Unity" -batchmode -nographics -quit \
+          if ! "$UNITY_APP/Contents/MacOS/Unity" -batchmode -nographics -quit \
               -projectPath "$PWD/Game" -buildTarget iOS -executeMethod BuildTools.BuildIOS -logFile "$log" >/dev/null 2>&1; then
             grep -nE 'error|Error|Exception|failed|Failed|No valid' "$log" | grep -viE 'token|serial' | cut -c1-400 | tail -40 || true
             echo "::error::Unity could not build the game."
