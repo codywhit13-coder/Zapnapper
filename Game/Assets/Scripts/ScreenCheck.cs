@@ -80,6 +80,8 @@ namespace Runner.Game
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-motion") >= 0) { Motion(); File.WriteAllText(Path.Combine(_folder, "motion.txt"), _report.ToString()); Application.Quit(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-moves") >= 0) { yield return Moves(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-models") >= 0) { yield return CloseUps(); yield break; }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-cloud") >= 0) { yield return CloudShots(); yield break; }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-places") >= 0) { yield return PlaceShots(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-film") >= 0) { yield return Film(); yield break; }
 
             var normal = new Scene { Seed = 7 };
@@ -350,6 +352,66 @@ namespace Runner.Game
                     yield return Picture("m-" + kind);
                     break;
                 }
+            Application.Quit();
+        }
+
+        /// <summary>Runs on to a row of this danger, "early" seconds before it arrives.</summary>
+        private IEnumerator Ahead(string name, Scene scene, Func<Row, bool> wanted, float early)
+        {
+            for (int i = 0; i < 60000 && _run.End == RunEnd.None; i++)
+            {
+                Row row = _run.Course[_run.NextRowIndex];
+                if (!_run.Gliding && !row.Cleared && wanted(row) && (row.StartMm - _run.PositionMm) / (float)_run.SpeedMmPerSec <= early) { yield return Picture(name); yield break; }
+                MoveOn(scene);
+            }
+            _report.AppendLine("PROBLEM: never reached " + name);
+        }
+
+        /// <summary>With -places: every place, its own danger, and an attack from start to finish.</summary>
+        private IEnumerator PlaceShots()
+        {
+            var scene = new Scene { Seed = 23 };
+            Play(scene);
+            yield return Ahead("p-attack-0", scene, r => r.Attack, 2.0f);
+            yield return Ahead("p-attack-1", scene, r => r.Attack, 1.0f);
+            yield return Ahead("p-attack-strike", scene, r => r.Danger == Danger.Strike, 0.25f);
+            yield return Ahead("p-attack-low", scene, r => r.Danger == Danger.Gust && r.Hazards[0] == Hazard.Low, 0.8f);
+            yield return Ahead("p-attack-high", scene, r => r.Danger == Danger.Gust && r.Hazards[0] == Hazard.High, 0.8f);
+            for (int place = 1; place < Settings.Places; place++)
+            {
+                int now = place;
+                for (int i = 0; i < 20000 && (_settings.PlaceAt(_run.PositionMm) != now || _run.PositionMm % (_settings.WaveMetres * 1000L) < 100000 || _run.Gliding); i++) MoveOn(scene);
+                yield return Picture("p-place-" + place);
+                Danger own = place == 1 ? Danger.Sail : place == 2 ? Danger.Cargo : Danger.Strike;
+                yield return Ahead("p-danger-" + place + "-early", scene, r => r.Danger == own && !r.Attack, 2.2f);
+                yield return Ahead("p-danger-" + place + "-late", scene, r => r.Danger == own && !r.Attack, 0.8f);
+                if (place == 1) { yield return Ahead("p-danger-1-low", scene, r => r.Danger == own && r.Hazards[0] == Hazard.Low, 0.7f); yield return Ahead("p-danger-1-high", scene, r => r.Danger == own && r.Hazards[0] == Hazard.High, 0.7f); }
+            }
+            File.WriteAllText(Path.Combine(_folder, "places.txt"), _report.ToString());
+            Application.Quit();
+        }
+
+        /// <summary>With -cloud: every place the cloud is seen, and each kind of ending as it unfolds.</summary>
+        private IEnumerator CloudShots()
+        {
+            var scene = new Scene { Seed = 11 };
+            Play(scene);
+            for (int i = 0; i < 20; i++) MoveOn(scene);
+            yield return Picture("c-start");
+            for (int i = 0; i < 20000 && !(_run.Gliding && _run.GlideTick > 150); i++) MoveOn(scene);
+            yield return Picture("c-glide");
+            for (int i = 0; i < 20000 && _run.Gliding; i++) MoveOn(scene);
+            foreach (RunEnd end in new[] { RunEnd.MissedTurn, RunEnd.Crashed, RunEnd.FellInGap })
+            {
+                Scene last = FindEnding(end);
+                Play(last);
+                for (int i = 0; i < 20000 && _run.End == RunEnd.None; i++) MoveOn(last);
+                for (int k = 0; k < (end == RunEnd.MissedTurn ? 5 : 1); k++)
+                {
+                    for (int i = 0; i < (end == RunEnd.MissedTurn ? 21 : 105); i++) Advance(Tick);
+                    yield return Picture("c-" + end + k);
+                }
+            }
             Application.Quit();
         }
 

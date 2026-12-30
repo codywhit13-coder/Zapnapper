@@ -18,6 +18,29 @@ namespace Runner.Game
 
         private readonly Light _moon;
 
+        // Each place of the course has its own weather: fog, sky, sky overhead, moonlight.
+        private static readonly Color[] Fog = { Rgb(0x465565), Rgb(0x47645F), Rgb(0x67534E), Rgb(0x403D68) };
+        private static readonly Color[] Middle = { Shapes.Sky, Rgb(0x1C312E), Rgb(0x33272B), Rgb(0x221E42) };
+        private static readonly Color[] Above = { Shapes.Zenith, Rgb(0x0A1614), Rgb(0x170F13), Rgb(0x0D0A1E) };
+        private static readonly Color[] Moon = { new Color(0.66f, 0.78f, 0.92f), new Color(0.70f, 0.90f, 0.82f), new Color(0.96f, 0.80f, 0.70f), new Color(0.74f, 0.70f, 1.0f) };
+        private const float Border = 80f;       // metres over which one place's weather turns into the next's
+        private int _place;
+
+        private static Color Rgb(int hex) { return new Color((hex >> 16 & 255) / 255f, (hex >> 8 & 255) / 255f, (hex & 255) / 255f, 1f); }
+
+        /// <summary>Sets the weather for this far along the course.</summary>
+        public void Travel(long mm, Runner.Rules.Settings settings)
+        {
+            _place = settings.PlaceAt(mm);
+            long wave = (long)settings.WaveMetres * 1000;
+            int before = mm < wave ? _place : (_place + Runner.Rules.Settings.Places - 1) % Runner.Rules.Settings.Places;
+            float t = Mathf.SmoothStep(0f, 1f, mm % wave / 1000f / Border);
+            RenderSettings.fogColor = Color.Lerp(Fog[before], Fog[_place], t);
+            Shader.SetGlobalColor("_StormMid", Color.Lerp(Middle[before], Middle[_place], t).linear);
+            Shader.SetGlobalColor("_StormZenith", Color.Lerp(Above[before], Above[_place], t).linear);
+            if (_moon != null) _moon.color = Color.Lerp(Moon[before], Moon[_place], t);
+        }
+
         public SkyView(Camera camera)
         {
             Shader.SetGlobalColor("_StormZenith", Shapes.Zenith.linear);
@@ -97,7 +120,7 @@ namespace Runner.Game
             _nextFlash -= dt;
             if (_nextFlash <= 0f && !calm)
             {
-                _nextFlash = 6f + 5f * Mathf.PerlinNoise(_time, 0.5f);
+                _nextFlash = (_place == 3 ? 2.6f : 6f) + (_place == 3 ? 2f : 5f) * Mathf.PerlinNoise(_time, 0.5f);
                 _flash = 1f;
                 _flashAt = Quaternion.Euler(-9f, cameraYaw + Mathf.Lerp(-28f, 28f, Mathf.PerlinNoise(_time * 3f, 0.1f)), 0f) * Vector3.forward;
             }

@@ -13,9 +13,10 @@ namespace Runner.Game
         public readonly Mesh[] Tiles = new Mesh[4];
         public readonly Mesh Corner, SignLeft, SignRight, Lip, Bridge, Lantern, Bush, Flag;
         public readonly Mesh Low, High, Block;
+        public readonly Mesh SailLow, SailHigh, SailPost, Cargo, CargoBalloon;
         public readonly Mesh Spark, StormSpark, BigSpark, Ring;
         public readonly Mesh[] Villages = new Mesh[3];
-        public readonly Mesh Cliff, Mill, Sails, Tree, Balloon, Kite, Islet, Lighthouse;
+        public readonly Mesh Cliff, Mill, Sails, Tree, Balloon, Kite, Islet, Lighthouse, Wreck, Spire;
 
 
         public Models()
@@ -32,6 +33,11 @@ namespace Runner.Game
             Low = Barrier();
             High = Laundry();
             Block = Shed();
+            SailLow = SailArm(true);
+            SailHigh = SailArm(false);
+            SailPost = SailFoot();
+            Cargo = Crate();
+            CargoBalloon = Lifter();
             Spark = Star("spark", 1f, Shapes.Spark, Shapes.Edge);
             StormSpark = Star("storm spark", 1.5f, Shapes.Storm, Color.white);
             BigSpark = Star("big spark", 2.3f, Shapes.Spark, Shapes.Edge);
@@ -46,6 +52,8 @@ namespace Runner.Game
             Kite = KiteWithTail();
             Islet = Rocks();
             Lighthouse = Beacon();
+            Wreck = Airship();
+            Spire = Needle();
             _worn = false;
         }
 
@@ -120,11 +128,7 @@ namespace Runner.Game
             s.Roughen(first, 0.4f, -0.8f);
             s.Fade(first, -9f, -0.5f, new Color(0.40f, 0.44f, 0.50f)).Stuff(Sculpt.Of.Plain);
             s.Paint(Shapes.Grout).Box(0f, -0.32f, 0f, PathWidth + 0.6f, 0.5f, PathWidth);
-            // A pale round plaza, plain to see from far away.
             s.Stuff(Sculpt.Of.Road).Paint(Shapes.Paving).Box(0f, -0.05f, 0f, PathWidth + 0.26f, 0.1f, PathWidth);
-            s.Paint(Shapes.Plaza).Loft(new[] { Sculpt.Circle(28, 3.35f, 3.35f), Sculpt.Circle(28, 3.3f, 3.3f) }, new[] { 0f, 0.012f });
-            s.Paint(Shapes.Paving).Loft(new[] { Sculpt.Circle(28, 2.75f, 2.75f), Sculpt.Circle(28, 2.75f, 2.75f) }, new[] { 0.01f, 0.02f });
-            s.Paint(Shapes.Plaza).Loft(new[] { Sculpt.Circle(28, 1.5f, 1.5f), Sculpt.Circle(28, 1.5f, 1.5f) }, new[] { 0.02f, 0.03f });
             return s.Done("corner");
         }
 
@@ -358,6 +362,102 @@ namespace Runner.Game
                 s.Strip(new Vector3(side * 1.225f, 1.995f, -0.512f), new Vector3(side * -1.225f, 0.446f, 0f), new Vector3(0f, -0.045f, 0f), side + 9);
             s.Stuff(Sculpt.Of.Plain);
             return s.Done("shed");
+        }
+
+        /// <summary>
+        /// A windmill's sail across the whole road, from its hub on one side; it faces both ways, because it may be turned round.
+        /// Low: 0.15 to 0.9 above the road once it is down, and yellow. High: 1.25 to 2.8, and blue.
+        /// </summary>
+        private static Mesh SailArm(bool low)
+        {
+            var s = new Sculpt();
+            const float from = 0.75f, to = 8.45f;
+            float half = low ? 0.34f : 0.74f, middle = (from + to) / 2f, wide = to - from;
+            s.Stuff(Sculpt.Of.Boards).Paint(Shapes.Wood);
+            s.Box(to / 2f, low ? half + 0.02f : -half - 0.02f, 0f, to + 0.5f, 0.13f, 0.15f);
+            s.Box(middle, low ? -half : half, 0f, wide, 0.09f, 0.10f);
+            for (int i = 0; i <= 6; i++) s.Box(from + wide * i / 6f, 0f, 0f, 0.08f, half * 2f, 0.12f);
+            for (int face = -1; face <= 1; face += 2)
+            {
+                if (low) s.Stuff(Sculpt.Of.Planks).Paint(Shapes.Low, 0.33f); else s.Stuff(Sculpt.Of.Sail).Paint(Shapes.High, 0.22f);
+                for (int i = 0; i < 6; i++)
+                    s.Box(from + wide * (i + 0.5f) / 6f, (i % 2 - 0.5f) * 0.02f, face * 0.07f, wide / 6f - 0.09f, half * 2f - 0.08f, 0.03f);
+                if (low) s.Stuff(Sculpt.Of.Plain).Paint(Rgb(0x15120F)); else s.Stuff(Sculpt.Of.Canvas).Paint(Shapes.Edge, 0.42f);
+                for (int i = 0; i < 6; i++)
+                {
+                    float x = from + wide * (i + 0.5f) / 6f, tip = low ? 0.17f : -0.24f, z = face * 0.10f;
+                    s.Bar(x - 0.27f, -tip, x, tip, 0.13f, z, 0.03f).Bar(x + 0.27f, -tip, x, tip, 0.13f, z, 0.03f);
+                }
+            }
+            s.Stuff(Sculpt.Of.Iron).Paint(Rgb(0x3A3F46)).Ball(0f, 0f, 0f, 0.30f, 0.30f, 0.24f, 9, false);
+            s.Stuff(Sculpt.Of.Plain);
+            return s.Done(low ? "sail low" : "sail high");
+        }
+
+        /// <summary>The stump the sail hangs from: what is left of a mill beside the road.</summary>
+        private static Mesh SailFoot()
+        {
+            var s = new Sculpt();
+            s.Stuff(Sculpt.Of.Stone).Paint(Raw(0x6A6E72)).Loft(new[] { Sculpt.Circle(9, 0.72f, 0.62f, 0.5f), Sculpt.Circle(9, 0.52f, 0.46f, 0.5f) }, new[] { -0.7f, 1.5f });
+            s.Stuff(Sculpt.Of.Boards).Paint(Shapes.DarkWood).Pillar(0f, 1.4f, 0f, 0.24f, 0.17f, 1.5f, 7);
+            s.Bar(-0.35f, 1.5f, -0.05f, 2.4f, 0.10f, 0f, 0.10f).Bar(0.35f, 1.5f, 0.05f, 2.4f, 0.10f, 0f, 0.10f);
+            s.Stuff(Sculpt.Of.Slates).Paint(Raw(0x3E464F)).Loft(new[] { Sculpt.Circle(9, 0.44f, 0.44f, 0.5f), Sculpt.Circle(9, 0.04f, 0.04f, 0.5f) }, new[] { 2.85f, 3.45f });
+            s.Stuff(Sculpt.Of.Plain);
+            return s.Done("sail post");
+        }
+
+        /// <summary>Go around: a crate in a rope net, as rust-red and crossed out as the hut. One metre deep, stretched to length.</summary>
+        private static Mesh Crate()
+        {
+            var s = new Sculpt();
+            Color iron = Rgb(0x3A3F46), rope = Rgb(0x8A7657);
+            s.Stuff(Sculpt.Of.Planks).Paint(Shapes.Block, 0.31f).Box(0f, 1.02f, 0f, 2.02f, 1.92f, 0.96f);
+            s.Stuff(Sculpt.Of.Iron).Paint(iron);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                s.Box(side * 0.98f, 1.02f, 0f, 0.14f, 2.0f, 1.0f);
+                s.Box(0f, 1.02f + side * 0.94f, 0f, 2.10f, 0.14f, 1.0f);
+            }
+            foreach (int face in new[] { -1, 1 })
+            {
+                float z = face * 0.49f;
+                s.Stuff(Sculpt.Of.Planks).Paint(Rgb(0xF2E6CE), 0.42f);
+                s.Bar(-0.80f, 0.24f, 0.80f, 1.80f, 0.25f, z, 0.018f).Bar(-0.80f, 1.80f, 0.80f, 0.24f, 0.25f, z + face * 0.012f, 0.018f);
+                s.Stuff(Sculpt.Of.Plain).Paint(rope);
+                for (int k = -1; k <= 1; k += 2) s.Box(k * 0.5f, 1.02f, z + face * 0.022f, 0.05f, 2.04f, 0.012f);
+            }
+            s.Stuff(Sculpt.Of.Plain).Paint(rope);
+            for (int k = -1; k <= 1; k += 2) s.Box(k * 0.5f, 2.05f, 0f, 0.05f, 0.05f, 1.02f);
+            return s.Done("cargo");
+        }
+
+        /// <summary>The torn, patched balloon that carries it, on four ropes. Stands on the same spot as its crate.</summary>
+        private static Mesh Lifter()
+        {
+            var s = new Sculpt();
+            s.Paint(Rgb(0x8A7657));
+            for (int i = 0; i < 4; i++)
+            {
+                float x = (i % 2 * 2 - 1), z = (i / 2 * 2 - 1);
+                s.Bar(x * 0.95f, 2.0f, x * 0.32f, 4.35f, 0.045f, z * 0.45f, 0.045f);
+            }
+            Color[] skin = { Rgb(0x8E3B2A), Rgb(0xB9A88C), Rgb(0x6E5A4A) };
+            const int wedges = 10;
+            float[] y = { 4.2f, 4.7f, 5.4f, 6.0f, 6.35f, 6.45f }, r = { 0.38f, 0.95f, 1.22f, 1.0f, 0.5f, 0.03f };
+            s.Stuff(Sculpt.Of.Cloth);
+            for (int i = 0; i < wedges; i++)
+            {
+                s.Paint(skin[i * 7 % 3], 0.12f);
+                var outlines = new Vector2[y.Length][];
+                for (int k = 0; k < y.Length; k++)
+                {
+                    float a = i * Mathf.PI * 2f / wedges, b = (i + 1) * Mathf.PI * 2f / wedges;
+                    outlines[k] = new[] { Vector2.zero, new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r[k], new Vector2(Mathf.Cos(b), Mathf.Sin(b)) * r[k] };
+                }
+                s.Loft(outlines, y);
+            }
+            s.Stuff(Sculpt.Of.Plain);
+            return s.Done("cargo balloon");
         }
 
         /// <summary>A splinter of golden lightning, two crooked blades crossed so it shows from every side.</summary>
@@ -655,6 +755,79 @@ namespace Runner.Game
             Ground(s, 2.6f, -1.3f, 0.8f, 0.8f, 1.4f, 5);
             Ground(s, -2.1f, 0.9f, -0.6f, 0.6f, 1.1f, 6);
             return s.Done("rocks");
+        }
+
+        /// <summary>What is left of an airship: bare ribs, torn cloth and a broken cabin, come down across an island.</summary>
+        private static Mesh Airship()
+        {
+            var s = new Sculpt();
+            Ground(s, 0f, 0f, 0f, 5.2f, 5.5f, 9);
+            Color rib = Raw(0x4A4038), cloth = Rgb(0x8A5A48), cloth2 = Rgb(0x9C9284);
+            const int hoops = 9, around = 12;
+            var tilt = Matrix4x4.TRS(new Vector3(0f, 2.2f, 0f), Quaternion.Euler(-9f, 0f, 7f), Vector3.one);
+            Func<int, float> radius = h => 3.1f * Mathf.Sqrt(Mathf.Max(0.04f, 1f - Mathf.Pow((h - 3.6f) / 5.4f, 2f)));
+            Func<int, int, Vector3> at = (h, a) =>
+            {
+                float angle = a * Mathf.PI * 2f / around, r = radius(h) * (1f - 0.12f * Mathf.Max(0f, Mathf.Sin(angle * 2f + h)));
+                return new Vector3(Mathf.Cos(angle) * r, Mathf.Sin(angle) * r, (h - 4f) * 2.1f);
+            };
+            for (int h = 0; h < hoops; h++)
+                for (int a = 0; a < around; a++)
+                {
+                    bool broken = (h * 7 + a * 5) % 11 == 0 || h > 6 && a > 1 && a < 5;
+                    s.Stuff(Sculpt.Of.Iron).Paint(rib);
+                    if (!broken) Rod(s, tilt, at(h, a), at(h, a + 1), 0.13f);
+                    if (h == hoops - 1) continue;
+                    if (a % 2 == 0 && !broken) Rod(s, tilt, at(h, a), at(h + 1, a), 0.10f);
+                    // Cloth is still stretched over some of it.
+                    if ((h * 5 + a * 3) % 7 > 2 || h > 5) continue;
+                    s.Place = tilt;
+                    s.Stuff(Sculpt.Of.Canvas).Paint((h + a) % 3 == 0 ? cloth2 : cloth);
+                    int hh = h, aa = a;
+                    Func<float, float, Vector3> patch = (u, v) =>
+                    {
+                        Vector3 p = Vector3.Lerp(Vector3.Lerp(at(hh, aa), at(hh, aa + 1), u), Vector3.Lerp(at(hh + 1, aa), at(hh + 1, aa + 1), u), v * (0.82f + 0.18f * Mathf.Sin(u * 9f + hh)));
+                        return p * 1.015f - Vector3.up * (0.22f * Mathf.Sin(u * Mathf.PI) * Mathf.Sin(v * Mathf.PI));
+                    };
+                    s.Sheet(3, 2, patch, (u, v) => Vector3.up).Sheet(3, 2, patch, (u, v) => Vector3.down);
+                }
+            // The cabin, half off, one lamp still burning.
+            s.At(0.6f, 0.75f, -2.2f, 6f, 8f, -12f).Stuff(Sculpt.Of.Boards).Paint(Raw(0x4E3A2C)).Box(0f, 0f, 0f, 1.7f, 1.3f, 4.2f, 0.1f);
+            s.Stuff(Sculpt.Of.Plain).Paint(Shapes.Warm, 0.8f);
+            for (int side = -1; side <= 1; side += 2) s.Box(side * 0.86f, 0.15f, -0.9f, 0.03f, 0.4f, 0.55f);
+            s.Paint(Raw(0x10151B));
+            for (int side = -1; side <= 1; side += 2) s.Box(side * 0.86f, 0.15f, 0.4f, 0.03f, 0.4f, 0.55f);
+            s.At(-2.9f, 0.3f, 1.6f, 0f, 24f, 9f).Stuff(Sculpt.Of.Planks).Paint(Shade(Shapes.Block, 0.7f)).Box(0f, 0.4f, 0f, 1.1f, 0.9f, 1.1f);
+            s.At(2.9f, 0.2f, 2.2f, 0f, -31f, 0f).Paint(Raw(0x6A5642)).Box(0f, 0.35f, 0f, 0.9f, 0.8f, 0.9f);
+            s.At(0f, 0f, 0f).Stuff(Sculpt.Of.Plain);
+            return s.Done("wreck");
+        }
+
+        private static void Rod(Sculpt s, Matrix4x4 place, Vector3 from, Vector3 to, float thick)
+        {
+            s.Place = place * Matrix4x4.TRS((from + to) / 2f, Quaternion.LookRotation(to - from), Vector3.one);
+            s.Box(0f, 0f, 0f, thick, thick, (to - from).magnitude + thick * 0.6f);
+            s.Place = Matrix4x4.identity;
+        }
+
+        /// <summary>A black splinter of rock with an iron mast that draws the lightning. The tip is 13.4 above its foot.</summary>
+        private static Mesh Needle()
+        {
+            var s = new Sculpt();
+            int first = s.Count;
+            s.Stuff(Sculpt.Of.Rock).Paint(Shade(Shapes.Rock, 0.8f)).Loft(new[]
+            {
+                Sculpt.Circle(7, 0.3f, 0.3f), Sculpt.Circle(7, 1.9f, 1.5f, 0.4f), Sculpt.Circle(7, 2.5f, 2.1f), Sculpt.Circle(7, 1.7f, 1.4f, 0.5f), Sculpt.Circle(7, 0.9f, 0.8f), Sculpt.Circle(7, 0.25f, 0.2f)
+            }, new[] { -9f, -4f, 0f, 4f, 7.5f, 10.5f });
+            s.Roughen(first, 0.55f, 10f);
+            s.Fade(first, -9f, 6f, new Color(0.40f, 0.44f, 0.50f));
+            int small = s.Count;
+            s.At(2.4f, -1.5f, 0.8f, 0f, 40f, -9f).Loft(new[] { Sculpt.Circle(6, 0.2f, 0.2f), Sculpt.Circle(6, 0.9f, 0.8f), Sculpt.Circle(6, 0.5f, 0.45f, 0.5f), Sculpt.Circle(6, 0.08f, 0.08f) }, new[] { -4f, -1f, 2f, 5f });
+            s.Roughen(small, 0.3f, 3f);
+            s.At(0f, 0f, 0f).Stuff(Sculpt.Of.Iron).Paint(Rgb(0x3A3F46)).Pillar(0f, 9.8f, 0f, 0.10f, 0.03f, 3.6f, 5);
+            for (int i = 0; i < 3; i++) s.At(0f, 11.2f + i * 0.6f, 0f, 90f, i * 60f).Box(0f, 0f, 0f, 1.3f - i * 0.35f, 0.05f, 0.05f);
+            s.At(0f, 0f, 0f).Stuff(Sculpt.Of.Plain);
+            return s.Done("spire");
         }
 
         private static Mesh Beacon()

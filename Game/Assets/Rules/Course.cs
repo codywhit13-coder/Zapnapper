@@ -15,6 +15,21 @@ namespace Runner.Rules
 
     public enum RowKind { Obstacles, Gap, Corner }
 
+    /// <summary>What a row of obstacles is made of. The hazards say how to pass it; this says what it looks like and where it comes from.</summary>
+    public enum Danger
+    {
+        /// <summary>Barricades, sailcloth and cargo huts.</summary>
+        Usual = 0,
+        /// <summary>Lightning strikes in the blocked lanes.</summary>
+        Strike = 1,
+        /// <summary>A wall of lightning across all lanes, thrown by the cloud.</summary>
+        Gust = 2,
+        /// <summary>A windmill's sail that swings down across all lanes.</summary>
+        Sail = 3,
+        /// <summary>Cargo under a runaway balloon, drifting into the blocked lanes.</summary>
+        Cargo = 4
+    }
+
     public enum SparkKind
     {
         Plain = 0,
@@ -38,6 +53,10 @@ namespace Runner.Rules
         /// <summary>Obstacles only, by lane slot: 0 = left, 1 = middle, 2 = right.</summary>
         public readonly Hazard[] Hazards = new Hazard[3];
         public readonly int[] LengthsMm = new int[3];
+
+        public Danger Danger;
+        /// <summary>Part of an attack by the cloud.</summary>
+        public bool Attack;
 
         /// <summary>Swept away to make a safe landing: obstacles are gone and a gap is bridged.</summary>
         public bool Cleared;
@@ -96,12 +115,15 @@ namespace Runner.Rules
         private int _safeSlot = 1;
         private bool _afterCorner;
         private int _linesSinceBig;
+        private readonly Dice _dangerDice;      // for attacks and for each place's own danger
+        private bool _attacking;
 
         public Course(ulong seed, Settings settings)
         {
             _s = settings;
             _dice = new Dice(seed);
             _sparkDice = new Dice(seed ^ 0x5BA2C5BA2C5BA2C5UL);
+            _dangerDice = new Dice(seed ^ 0x3C6EF372FE94F82BUL);
             _nextCornerMm = LegLength();
         }
 
@@ -157,7 +179,7 @@ namespace Runner.Rules
             bool storm = _sparkDice.Range(1, 100) <= _s.StormSparkPercent;
             int look = _sparkDice.Range(0, 2);
             // A rest is for gathering sparks.
-            if (!wanted && !_s.RestAt(row.StartMm)) return;
+            if (row.Attack || !wanted && !_s.RestAt(row.StartMm)) return;
 
             int risky = big || !storm ? -1 : RiskySlot(row, look);
             row.SparkKind = big ? SparkKind.Big : risky >= 0 ? SparkKind.Storm : SparkKind.Plain;
@@ -197,27 +219,36 @@ namespace Runner.Rules
                      : SpacingMs(_cursorMm) * (_s.RestAt(_cursorMm) ? _s.RestSpacingPercent : 100) / 100;
             long start = _cursorMm + DistanceFor(wait, _cursorMm);
 
+            // An attack is one straight stretch, so a corner due in it waits until it is over.
+            long due = _cursorMm + DistanceFor(_s.ClearBeforeCornerMs, _cursorMm);
+            bool cornerWaits = _s.AttackAt(start) || _s.AttackAt(_nextCornerMm > due ? _nextCornerMm : due);
+
+            // Before its first strike the cloud needs time to fly over, and you to see it.
+            bool attack = _s.AttackAt(start);
+            if (attack && !_attacking && _s.AttackWarnMs > wait) start = _cursorMm + DistanceFor(_s.AttackWarnMs, _cursorMm);
+
             var row = new Row();
             row.Index = index;
 
             // The corner is due before another row could fit, so place it now.
             long roomNeeded = start + _s.BlockMaxLengthMm + DistanceFor(_s.ClearBeforeCornerMs, start);
-            if (!_afterCorner && index > 0 && roomNeeded >= _nextCornerMm)
+            if (!_afterCorner && index > 0 && !cornerWaits && roomNeeded >= _nextCornerMm)
             {
                 BuildCorner(row);
                 return row;
             }
 
             row.StartMm = start;
-            if (index > 0 && _dice.Range(1, 100) <= _s.GapPercent && !_s.RestAt(start))
+            if (index > 0 && _dice.Range(1, 100) <= _s.GapPercent && !_s.RestAt(start) && !attack)
             {
                 row.Kind = RowKind.Gap;
                 row.EndMm = start + (long)_s.SpeedAt(start) * _s.GapMs / 1000;
             }
             else
             {
-                BuildObstacles(row);
+                if (attack) BuildAttack(row); else BuildObstacles(row);
             }
+            _attacking = attack;
 
             _cursorMm = row.EndMm;
             _afterCorner = false;
@@ -241,6 +272,64 @@ namespace Runner.Rules
         }
 
         private static int Percent(int value) { return value < 0 ? 0 : value > 100 ? 100 : value; }
+
+        /// <summary>One blow of the cloud's attack: lightning in one or two lanes, or a wall of it to jump or slide past.</summary>
+        private void BuildAttack(Row row)
+        {
+            row.Kind = RowKind.Obstacles;
+            row.Attack = true;
+            // The safe lane moves every time, by one.
+            int step = _dangerDice.Range(0, 1) * 2 - 1;
+            bool gust = _dangerDice.Range(1, 100) <= _s.AttackGustPercent;
+            bool low = _dangerDice.Range(0, 1) == 0;
+            bool second = _dangerDice.Range(1, 100) <= _s.Harder(_s.AttackSecondLaneStartPercent, _s.AttackSecondLaneTopPercent, row.StartMm);
+            int which = _dangerDice.Range(1, 2);
+            row.Danger = gust ? Danger.Gust : Danger.Strike;
+            if (gust) Across(row, low);
+            else
+            {
+                _safeSlot = _safeSlot != 1 ? 1 : 1 + step;
+                for (int slot = 0; slot < 3; slot++) Fill(row, slot, slot == _safeSlot ? Hazard.None : Hazard.Block);
+                if (second) Fill(row, (_safeSlot + which) % 3, Hazard.None);
+            }
+            row.EndMm = row.StartMm + _s.ThinObstacleLengthMm;
+        }
+
+        /// <summary>The same thing to jump over or slide under in every lane.</summary>
+        private void Across(Row row, bool low)
+        {
+            for (int slot = 0; slot < 3; slot++) Fill(row, slot, low ? Hazard.Low : Hazard.High);
+        }
+
+        private void Fill(Row row, int slot, Hazard hazard)
+        {
+            row.Hazards[slot] = hazard;
+            row.LengthsMm[slot] = hazard == Hazard.None ? 0 : _s.ThinObstacleLengthMm;
+        }
+
+        /// <summary>Some rows are the danger of the place they stand in. The way through stays where it was.</summary>
+        private void AddPlaceDanger(Row row)
+        {
+            // Always roll the same dice, so one row never changes the next.
+            bool wanted = _dangerDice.Range(1, 100) <= _s.PlaceDangerPercent;
+            bool low = _dangerDice.Range(0, 1) == 0;
+            int place = _s.PlaceAt(row.StartMm);
+            if (!wanted || place == 0 || _s.RestAt(row.StartMm)) return;
+            if (place == 1)
+            {
+                row.Danger = Danger.Sail;
+                Across(row, low);
+                return;
+            }
+            bool blocked = false;
+            for (int slot = 0; slot < 3; slot++)
+                if (row.Hazards[slot] == Hazard.Block)
+                {
+                    blocked = true;
+                    row.LengthsMm[slot] = place == 2 ? _s.BlockMinLengthMm : _s.ThinObstacleLengthMm;
+                }
+            if (blocked) row.Danger = place == 2 ? Danger.Cargo : Danger.Strike;
+        }
 
         private void BuildObstacles(Row row)
         {
@@ -280,8 +369,9 @@ namespace Runner.Rules
                     ? _dice.Range(_s.BlockMinLengthMm, _s.BlockMaxLengthMm)
                     : _s.ThinObstacleLengthMm;
                 row.LengthsMm[slot] = length;
-                if (length > longest) longest = length;
             }
+            AddPlaceDanger(row);
+            foreach (int length in row.LengthsMm) if (length > longest) longest = length;
             row.EndMm = row.StartMm + longest;
         }
     }

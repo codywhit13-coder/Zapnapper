@@ -82,6 +82,23 @@ WaveSwingPercent = 10
 RestLaneEmptyPercent = 70
 RestSpacingPercent = 150
 
+# --- The cloud attacks ---
+# At the peak of every wave, just before the rest, the cloud flies ahead and attacks for this many metres.
+AttackMetres = 160
+# Clear running before its first strike, while it flies over.
+AttackWarnMs = 2400
+# How often it throws a wall of lightning right across the road instead of striking lanes.
+AttackGustPercent = 40
+# How often a strike leaves a second lane open, at the start and once the course is at its hardest.
+AttackSecondLaneStartPercent = 60
+AttackSecondLaneTopPercent = 15
+# Bolt charge for coming through without a stumble.
+AttackCharge = 30
+
+# --- Places ---
+# Every wave is a new place. How often a row there is the place's own danger.
+PlaceDangerPercent = 35
+
 # --- Bolt charge ---
 FullCharge = 100
 SparkCharge = 2

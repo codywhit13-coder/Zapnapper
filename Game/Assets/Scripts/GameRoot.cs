@@ -205,6 +205,7 @@ namespace Runner.Game
             _courseView.Posing = false;
             _toBeat = Practising ? _bests.Practice : _bests.Week(_week);
             _beaten = _passedBest = _resting = false;
+            _place = 0;
             _courseView.MarkBest(Practising ? 0 : _bests.WeekPlace(_week));
             _hud.Charge(0f);
             _state = State.Running;
@@ -256,7 +257,11 @@ namespace Runner.Game
         private void Scenery(float dt)
         {
             _effects.Begin(dt);
+            _sky.Travel(_run.PositionMm, _settings);
             _sky.Animate(_runnerView.CameraYaw, dt, Choices.Calm);
+            _courseView.Dangers.Speed = _run.SpeedMmPerSec / 1000f;
+            _courseView.Dangers.Source = _runnerView.CloudAt + Vector3.down * 1.6f;
+            _courseView.Dangers.Flying = _run.Gliding || _run.End != RunEnd.None;
             _courseView.Animate(_run.PositionMm / 1000.0, Time.unscaledTime, dt);
             _rain.Animate(_eye, dt, Choices.Calm);
         }
@@ -284,7 +289,7 @@ namespace Runner.Game
                     HearEnding();
                     if (_endWords != null && _sinceEnd > WordsDelayAfterEnd)
                     {
-                        _hud.ShowEnd(_run.Score, Reason(_run.End), _endWords, BestWords(), _record, Practising ? "Weekly course" : "Practice", _toBeat);
+                        _hud.ShowEnd(_run.Score, Reason(_run), _endWords, BestWords(), _record, Practising ? "Weekly course" : "Practice", _toBeat);
                         _endWords = null;
                     }
                     _runnerView.Draw(_run, 1f, dt);
@@ -331,6 +336,8 @@ namespace Runner.Game
             }
 
             _courseView.Show(_run.PositionMm / 1000.0);
+            if (_courseView.Dangers.Thunder) _sounds.Play("thunder", 0.75f, 0.92f + 0.05f * (_run.NextRowIndex % 4));
+            WatchPlace();
             WatchBest();
             WatchRest();
             // Waiting pays until the rings are worth the most, so only then is there no reason not to jump.
@@ -360,6 +367,8 @@ namespace Runner.Game
             if ((e & StepEvents.BigSparkTaken) != 0) _hud.Pop("Big spark!  +" + _settings.BigSparkCharge, 1.1f);
             if ((e & StepEvents.BoltFull) != 0) _hud.Pop("Bolt full! Jump or wait", 2.2f);
             if ((e & StepEvents.RingsRaised) != 0) _hud.Pop(_run.RingWorth == 3 ? "Rings x3! Jump now!" : "Rings x2! Jump or wait", 1.8f);
+            if ((e & StepEvents.AttackStarted) != 0) { _hud.Pop("The cloud attacks!", 1.8f); _sounds.Play("grumble", 1f, 0.8f); Phone.Vibrate(Tap.Heavy); }
+            if ((e & StepEvents.AttackSurvived) != 0) { _hud.Pop("Attack dodged!" + (gained ? "  +" + _settings.AttackCharge : ""), 1.6f); _sounds.Play("perfect"); Phone.Vibrate(Tap.Success); }
             if ((e & StepEvents.ChargeSpilled) != 0) _hud.Pop("Extra charge spilled!", 1.6f);
         }
 
@@ -408,11 +417,35 @@ namespace Runner.Game
             _resting = rest;
         }
 
-        private static string Reason(RunEnd end)
+        private static readonly string[] PlaceNames = { "Lantern Cliffs", "Windmill Reach", "Airship Graveyard", "Heart of the Storm" };
+        private int _place;
+
+        /// <summary>Says where you are when you reach a new place.</summary>
+        private void WatchPlace()
         {
-            switch (end)
+            int place = _settings.PlaceAt(_run.PositionMm);
+            if (place == _place) return;
+            _place = place;
+            _hud.Pop(PlaceNames[place], 2.2f);
+            _sounds.Play("full", 0.6f, 0.75f);
+        }
+
+        /// <summary>What the runner hit, if that is how the run ended.</summary>
+        private static Danger Hit(Run run) { return run.Course[run.NextRowIndex].Danger; }
+
+        private static string Reason(Run run)
+        {
+            switch (run.End)
             {
-                case RunEnd.Crashed: return "Ran straight into it.";
+                case RunEnd.Crashed:
+                    switch (Hit(run))
+                    {
+                        case Danger.Strike: return "Struck by lightning.";
+                        case Danger.Gust: return "Hit a wall of lightning.";
+                        case Danger.Sail: return "Swatted by a windmill.";
+                        case Danger.Cargo: return "Met some runaway cargo.";
+                        default: return "Ran straight into it.";
+                    }
                 case RunEnd.FellInGap: return "Missed the jump.";
                 case RunEnd.MissedTurn: return "Missed the turn.";
                 default: return "Two stumbles. The cloud caught you.";
@@ -425,6 +458,7 @@ namespace Runner.Game
             string[] lines;
             switch (run.End)
             {
+                case RunEnd.Crashed when Hit(run) == Danger.Strike || Hit(run) == Danger.Gust: lines = new[] { "Told you to look up.", "I aimed for the other one.", "Special delivery." }; break;
                 case RunEnd.Crashed: lines = new[] { "Solid effort. Solid wall.", "I go around those.", "That looked very stationary." }; break;
                 case RunEnd.FellInGap: lines = new[] { "I float. You don't.", "Mind the everything.", "Islands have edges." }; break;
                 case RunEnd.MissedTurn: lines = new[] { "The arrows were a hint.", "Bold choice, straight on.", "Left, right... or down." }; break;
