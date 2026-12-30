@@ -68,27 +68,46 @@ namespace Runner.Game
             _figure = new HeroView(shapes, _hero);
             _root = root;
             _bolt = Object.Instantiate(Resources.Load<StolenBolt>("StolenBolt"), _figure.Hand, false);     // once, at start-up
-            _wing = shapes.Part(WingMesh(), _hero, Vector3.zero);
+            _wing = shapes.Part(WingMesh(), _hero, Vector3.zero, shapes.Fabric);
             _cloud = new CloudView(shapes, root, effects);
         }
 
-        /// <summary>A patched kite that opens for a glide.</summary>
+        /// <summary>A patched sailcloth wing on bent ribs, which opens for a glide.</summary>
         private static Mesh WingMesh()
         {
-            Color pink = new Color(0.45f, 0.13f, 0.11f), cream = new Color(0.46f, 0.44f, 0.39f), rib = new Color(0.17f, 0.13f, 0.10f);
+            Color red = new Color(0.50f, 0.15f, 0.12f), cream = new Color(0.52f, 0.49f, 0.42f), rib = new Color(0.17f, 0.13f, 0.10f);
             var s = new Sculpt();
             for (int side = -1; side <= 1; side += 2)
             {
-                Matrix4x4 place = Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(0f, 0f, side * 13f) * Quaternion.Euler(90f, 0f, 0f), Vector3.one);
-                s.Place = place;
-                s.Paint(pink, 0.03f).Slab(new[] { new Vector2(0f, 0.75f), new Vector2(side * 0.95f, 0.28f), new Vector2(0f, -0.45f) }, 0f, 0.05f);
-                s.Paint(cream, 0.03f).Slab(new[] { new Vector2(side * 0.95f, 0.28f), new Vector2(side * 0.72f, -0.55f), new Vector2(0f, -0.45f) }, 0f, 0.05f);
-                s.Paint(pink, 0.03f).Slab(new[] { new Vector2(side * 0.95f, 0.28f), new Vector2(side * 1.85f, -0.32f), new Vector2(side * 0.72f, -0.55f) }, 0f, 0.05f);
-                s.Paint(rib).Bar(0f, 0.75f, side * 1.85f, -0.30f, 0.06f, -0.02f, 0.08f);
-                s.Bar(0f, 0.1f, side * 0.95f, 0.26f, 0.045f, -0.02f, 0.07f);
+                s.At(0f, 0f, 0f);
+                int way = side;
+                // a = from the spine to the tip, b = from the front to the back.
+                System.Func<float, float, Vector3> cloth = (a, b) =>
+                {
+                    float between = Mathf.Abs(Mathf.Sin(a * 3f * Mathf.PI));
+                    float front = 0.80f - 0.12f * a - 0.95f * a * a, back = -0.66f + 0.20f * between + 0.10f * a;
+                    return new Vector3(way * 1.9f * a, 0.40f * a - 0.10f * a * a + Mathf.Sin(b * Mathf.PI) * (0.07f + 0.09f * between), Mathf.Lerp(front, back, b));
+                };
+                s.Stuff(Sculpt.Of.Cloth);
+                for (int panel = 0; panel < 3; panel++)
+                {
+                    float from = panel / 3f;
+                    System.Func<float, float, Vector3> piece = (a, b) => cloth(from + a / 3f, b);
+                    s.Paint(panel == 1 ? cream : red).Sheet(5, 5, piece, (a, b) => Vector3.up).Sheet(5, 5, piece, (a, b) => Vector3.down);
+                }
+                s.Stuff(Sculpt.Of.Boards).Paint(rib);
+                for (int k = 0; k <= 3; k++)
+                    for (int i = 0; i < 4; i++) Rod(s, cloth(k / 3f, i / 4f), cloth(k / 3f, (i + 1) / 4f), 0.045f);
+                for (int i = 0; i < 6; i++) Rod(s, cloth(i / 6f, 0f), cloth((i + 1) / 6f, 0f), 0.06f);
             }
-            s.At(0f, 0f, 0f).Paint(rib).Box(0f, 0f, 0.1f, 0.07f, 0.09f, 1.3f);
-            return s.Done("wing");
+            return s.At(0f, 0f, 0f).Done("wing");
+        }
+
+        private static void Rod(Sculpt s, Vector3 from, Vector3 to, float thick)
+        {
+            s.Place = Matrix4x4.TRS(from, Quaternion.LookRotation(to - from), Vector3.one);
+            float length = (to - from).magnitude;
+            s.Box(0f, 0f, length / 2f, thick, thick, length + 0.02f);
         }
 
         public void Begin(bool title)

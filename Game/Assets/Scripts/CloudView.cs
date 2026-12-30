@@ -4,8 +4,8 @@ using UnityEngine;
 namespace Runner.Game
 {
     /// <summary>
-    /// The storm cloud: real vapour (Art/make_models.py and Vapour.shader) with a face
-    /// burnt into it by its own lightning. It chases, fumes when it is close, sulks when it is left behind and
+    /// The storm cloud: vapour worked out beforehand (Art/make_clouds.py, drawn by Vapour.shader), with a face hollowed
+    /// into it and lit by its own lightning. It chases, fumes when it is close, sulks when it is left behind and
     /// gloats when it wins. How near it looks follows the rules exactly: it is
     /// close after a stumble and falls back as the danger runs out.
     /// </summary>
@@ -19,8 +19,8 @@ namespace Runner.Game
 
         private const float FarBack = 13f;
 
-        private readonly Transform _cloud, _leftHand, _rightHand;
-        private readonly Material[] _skins;         // heart and shell of the body, then of the hands
+        private readonly Transform _cloud;
+        private readonly Material _vapour;
         private readonly Effects _effects;
 
         private float _back;
@@ -33,22 +33,23 @@ namespace Runner.Game
         public CloudView(Shapes shapes, Transform root, Effects effects)
         {
             _effects = effects;
-            _cloud = new GameObject("Cloud").transform;
-            _cloud.SetParent(root, false);
-            _skins = new[] { Shapes.Vapour(false, true), Shapes.Vapour(true, true), Shapes.Vapour(false, false), Shapes.Vapour(true, false) };
-            Mesh body = ModelFile.Read("cloud", false, false), fist = ModelFile.Read("fist", false, false);
-            Mist(shapes, body, _cloud, 0);
-            _leftHand = Mist(shapes, fist, _cloud, 2);
-            _rightHand = Mist(shapes, fist, _cloud, 2);
-        }
-
-        private Transform Mist(Shapes shapes, Mesh mesh, Transform parent, int skin)
-        {
-            Transform heart = shapes.Part(mesh, parent, Vector3.zero, _skins[skin]);
-            Transform shell = shapes.Part(mesh, heart, Vector3.zero, _skins[skin + 1]);
-            foreach (Transform t in new[] { heart, shell })
-                t.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            return heart;
+            _vapour = new Material(Resources.Load<Shader>("Vapour"));
+            foreach (string name in new[] { "AngryA", "AngryB", "SmugA", "SmugB" }) _vapour.SetTexture("_" + name, Resources.Load<Texture2D>("Clouds/" + name));
+            // The size of the block of air in make_clouds.py.
+            const float side = 3.2f, low = -2.3f, high = 2.5f;
+            var sheet = new Mesh
+            {
+                name = "cloud",
+                vertices = new[] { new Vector3(-side, low), new Vector3(-side, high), new Vector3(side, high), new Vector3(side, low) },
+                uv = new[] { new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f) },
+                triangles = new[] { 0, 1, 2, 0, 2, 3 }
+            };
+            sheet.RecalculateBounds();
+            _cloud = shapes.Part(sheet, root, Vector3.zero, _vapour);
+            _cloud.name = "Cloud";
+            var r = _cloud.GetComponent<MeshRenderer>();
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
         }
 
         public void Begin()
@@ -93,7 +94,7 @@ namespace Runner.Game
         }
 
         /// <summary>Where it holds its bolt: beside its face, on the side the camera sees.</summary>
-        public Vector3 Grip { get { return _cloud.localPosition + _cloud.localRotation * new Vector3(1.35f, -0.75f, -1.1f); } }
+        public Vector3 Grip { get { return _cloud.localPosition + _cloud.localRotation * new Vector3(1.45f, -0.95f, -1.9f); } }
 
         public Vector3 Centre { get { return _cloud.localPosition; } }
 
@@ -117,43 +118,23 @@ namespace Runner.Game
             _smug = Mathf.Lerp(_smug, mood == Mood.Gloat ? 1f : 0f, follow);
             float sulk = Mathf.Clamp01(1f - _anger - _smug);
             Color skin = Color.Lerp(Color.Lerp(Calm, Angry, _anger), Smug, _smug);
-            float shout = 0.5f + 0.5f * Mathf.Sin(_sway * 9f), laugh = 0.5f + 0.5f * Mathf.Sin(_sway * 13f);
 
-            // Eyes: wide and slanting when furious, drooping when sulking, squeezed by a grin when it wins.
+
             _blink -= dt;
-            if (_blink < -0.13f) _blink = 1.8f + 2f * Mathf.PerlinNoise(_sway, 0.7f);
-            float open = Mathf.Lerp(Mathf.Lerp(0.42f, 0.86f, _anger), 0.92f, _smug) * (_blink < 0f ? 0.25f : 1f);
-            float slant = Mathf.Lerp(Mathf.Lerp(-0.42f, 0.62f, _anger), 0.12f, _smug);
-            var eyes = new Vector4(open, slant, Mathf.Sin(_sway * 1.7f) * 0.06f, _smug * 0.55f);
+            if (_blink < -0.16f) _blink = 2.2f + 2.4f * Mathf.PerlinNoise(_sway, 0.7f);
+            float lids = _blink < 0f ? Mathf.Abs(_blink + 0.08f) / 0.08f : 1f;
+            // Lightning brewing inside: slow swells, never a flash.
+            float swell = calm ? 0f : 0.6f * Mathf.Sin(_sway * 2.6f) + 0.4f * Mathf.Sin(_sway * 4.3f + 1f);
+            _vapour.color = skin;
+            _vapour.SetFloat("_Smug", _smug);
+            _vapour.SetFloat("_Open", Mathf.Lerp(0.12f, 1f, lids) * Mathf.Lerp(1f, 0.38f, sulk));
+            _vapour.SetFloat("_Fire", Mathf.Lerp(1f, 0.45f, sulk) * (1f + 0.16f * swell));
+            _vapour.SetFloat("_Brew", 0.3f + _anger * (0.75f + 0.35f * swell) + 0.4f * _smug);
+            _vapour.SetFloat("_Roll", calm ? 0.35f : 1f);
 
-            // Mouth: a small sad line, a jagged snarl, or a huge grin.
-            var pout = new Vector4(0.24f, 0.035f, -0.10f, 0f);
-            var snarl = new Vector4(0.52f, 0.10f + 0.06f * shout, -0.13f, 1f);
-            var grin = new Vector4(0.62f, 0.17f + 0.05f * laugh, 0.27f, 0.75f);
-            Vector4 mouth = Vector4.Lerp(Vector4.Lerp(pout, snarl, _anger), grin, _smug);
-
-            // Lightning brewing inside: a slow swell, never a flash.
-            float brew = 0.25f + _anger * (0.55f + (calm ? 0f : 0.25f * Mathf.Sin(_sway * 2.6f))) + 0.35f * _smug - 0.1f * sulk;
-            foreach (Material m in _skins)
-            {
-                m.color = skin;
-                m.SetFloat("_Brew", brew);
-                m.SetVector("_Eyes", eyes);
-                m.SetVector("_Mouth", mouth);
-            }
-
-            // Grabby hands when angry, folded away when sulking, one holding the bolt when it wins.
-            float grab = Mathf.Sin(_sway * 8f) * 0.18f * _anger;
-            Vector3 l = Vector3.Lerp(new Vector3(-1.5f, -0.75f, -0.5f), new Vector3(-1.55f, 0.25f + grab, -0.95f), _anger);
-            Vector3 r = Vector3.Lerp(new Vector3(1.5f, -0.75f, -0.5f), new Vector3(1.55f, 0.25f - grab, -0.95f), _anger);
-            _leftHand.localPosition = Vector3.Lerp(l, new Vector3(-1.45f, -0.35f + 0.1f * laugh, -0.85f), _smug);
-            _rightHand.localPosition = Vector3.Lerp(r, new Vector3(1.12f, -0.82f, -0.72f), _smug);
-            _leftHand.localRotation = Quaternion.Euler(0f, 0f, 18f + 14f * grab);
-            _rightHand.localRotation = Quaternion.Euler(0f, 0f, -18f + 14f * grab);
-
-            float shiver = calm ? 0f : 0.03f * _anger * Mathf.Sin(_sway * 21f);
-            float shake = 1f + shiver + 0.05f * _smug * Mathf.Sin(_sway * 8f);
-            _cloud.localScale = new Vector3(1.25f * shake, 1.25f / shake, 1.25f);
+            // It heaves as it breathes, and shakes when it laughs.
+            float heave = calm ? 0f : 0.022f * Mathf.Sin(_sway * 3.1f) * _anger + 0.03f * _smug * Mathf.Sin(_sway * 8f);
+            _cloud.localScale = new Vector3(1.15f * (1f + heave), 1.15f * (1f - heave), 1.15f);
 
             Weather(mood, dt);
         }

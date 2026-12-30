@@ -24,6 +24,8 @@ namespace Runner.Game
             Shader.SetGlobalColor("_StormMid", Shapes.Sky.linear);
             Shader.SetGlobalVector("_StormCurve", new Vector4(Curved ? CurveStrength : 0f, CurveFrom, 0f, 0f));
             Shader.SetGlobalTexture("_StormNoise", CloudTexture());
+            Shader.SetGlobalTexture("_StormPath", Resources.Load<Texture2D>("Clouds/Path"));
+            Shader.SetGlobalTexture("_StormFront", Resources.Load<Texture2D>("Clouds/Front"));
             RenderSettings.skybox = new Material(Resources.Load<Shader>("StormSky"));
             camera.clearFlags = CameraClearFlags.Skybox;
             _moon = RenderSettings.sun;
@@ -79,7 +81,10 @@ namespace Runner.Game
         /// </summary>
         private void Shine(float yaw)
         {
-            if (_moon != null) _moon.transform.rotation = Quaternion.Euler(42f, yaw + 180f + 38f, 0f);
+            if (_moon == null) return;
+            _moon.transform.rotation = Quaternion.Euler(42f, yaw + 180f + 38f, 0f);
+            Shader.SetGlobalVector("_StormMoon", -_moon.transform.forward);
+            Shader.SetGlobalColor("_StormMoonColor", _moon.color.linear * _moon.intensity);
         }
 
         public void Animate(float cameraYaw, float dt, bool calm)

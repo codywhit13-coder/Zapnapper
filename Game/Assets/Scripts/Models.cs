@@ -33,7 +33,7 @@ namespace Runner.Game
             High = Laundry();
             Block = Shed();
             Spark = Star();
-            Ring = new Sculpt().Paint(Shapes.Ring, 0.75f).Hoop(1.3f, 0.085f).Paint(Shapes.Edge, 1f).Hoop(1.3f, 0.03f, 28, 4).Done("ring");
+            Ring = new Sculpt().Paint(Shapes.Ring, 0.55f).Hoop(1.3f, 0.045f, 36, 6).Done("ring");
             _worn = true;
             for (int i = 0; i < Villages.Length; i++) Villages[i] = Village(i);
             Cliff = CliffVillage();
@@ -78,23 +78,8 @@ namespace Runner.Game
 
             s.Paint(Shapes.Grout).Box(0f, -0.32f, 0f, PathWidth + 0.5f, 0.5f, TileLength);
 
-            // Paving stones: one lane is one stone wide, so the lanes read clearly.
-            for (int lane = -1; lane <= 1; lane++)
-                for (int k = 0; k < 2; k++)
-                {
-                    // Some stones are whole, some are split in two or three.
-                    int cut = (kind + lane + 1 + k * 2) % 4;
-                    float z = -1.25f + k * 2.5f, x = lane * 2.5f;
-                    if (cut == 1) { Stone(s, dice, x, z - 0.61f, 1.16f, 0.56f); Stone(s, dice, x, z + 0.61f, 1.16f, 0.56f); }
-                    else if (cut == 2)
-                    {
-                        Stone(s, dice, x - 0.6f, z, 0.56f, 1.18f);
-                        Stone(s, dice, x + 0.6f, z - 0.61f, 0.56f, 0.56f);
-                        Stone(s, dice, x + 0.6f, z + 0.61f, 0.56f, 0.56f);
-                    }
-                    else if (cut == 3) { Stone(s, dice, x, z + 0.72f, 1.16f, 0.45f); Stone(s, dice, x, z - 0.48f, 1.16f, 0.69f); }
-                    else Stone(s, dice, x, z, 1.16f, 1.18f);
-                }
+            // Worn stones and kerb lines (Art/make_path.py). The pattern is two tiles long, so odd and even tiles follow on.
+            s.At(0f, 0f, 0f).Stuff(Sculpt.Of.Road).Slide(kind % 2 * TileLength).Paint(Shapes.Paving).Box(0f, -0.05f, 0f, PathWidth + 0.26f, 0.1f, TileLength).Slide(0f);
 
             // Mossy ledges and wind-bent grass along both sides.
             for (int side = -1; side <= 1; side += 2)
@@ -104,9 +89,10 @@ namespace Runner.Game
                 s.Loft(new[] { Sculpt.Rect(0.22f, 2.5f), Sculpt.Rect(0.36f, 2.5f), Sculpt.Rect(0.30f, 2.5f) }, new[] { -0.75f, -0.25f, 0.03f });
                 for (int i = 0; i < 4; i++)
                 {
-                    float z = -1.9f + i * 1.2f + ((float)dice.NextDouble() - 0.5f) * 0.6f, wide = 0.16f + (float)dice.NextDouble() * 0.16f;
-                    s.Paint(Shade(Shapes.Rock, 1.1f + (float)dice.NextDouble() * 0.5f));
-                    s.At(0.05f * (i % 2), 0f, z, 0f, i * 40f).Loft(new[] { Sculpt.Circle(5, wide, wide * 1.3f), Sculpt.Circle(5, wide * 0.55f, wide * 0.8f, 0.4f) }, new[] { -0.1f, 0.05f + wide * 0.45f });
+                    float z = -1.9f + i * 1.2f + ((float)dice.NextDouble() - 0.5f) * 0.6f, wide = 0.15f + (float)dice.NextDouble() * 0.17f;
+                    int stone = s.Count;
+                    s.Stuff(Sculpt.Of.Boulder).Paint(Shade(Shapes.Rock, 1.0f + (float)dice.NextDouble() * 0.4f)).At(0.05f * (i % 2), 0f, z, 0f, i * 40f).Ball(0f, 0f, 0f, wide, wide * 0.62f, wide * 1.35f, 8);
+                    s.Roughen(stone, wide * 0.14f, 9f).Rounded(stone);
                 }
                 s.Shift(ledge, new Vector3(side * (Half + 0.28f), 0f, 0f));
                 s.Stuff(Sculpt.Of.Plain);
@@ -121,14 +107,6 @@ namespace Runner.Game
             return s.Done("path");
         }
 
-        private static void Stone(Sculpt s, System.Random dice, float x, float z, float halfX, float halfZ)
-        {
-            float tone = 0.88f + (float)dice.NextDouble() * 0.22f, warm = ((float)dice.NextDouble() - 0.5f) * 0.03f;
-            Color c = Shade(Shapes.Paving, tone);
-            s.Paint(new Color(c.r + warm, c.g + warm * 0.5f, c.b));
-            s.At(x, 0f, z).Loft(new[] { Sculpt.Rect(halfX, halfZ), Sculpt.Rect(halfX - 0.05f, halfZ - 0.05f) }, new[] { -0.09f, 0f });
-        }
-
         private static Mesh CornerPlatform()
         {
             var s = new Sculpt();
@@ -141,10 +119,10 @@ namespace Runner.Game
             s.Fade(first, -9f, -0.5f, new Color(0.40f, 0.44f, 0.50f)).Stuff(Sculpt.Of.Plain);
             s.Paint(Shapes.Grout).Box(0f, -0.32f, 0f, PathWidth + 0.6f, 0.5f, PathWidth);
             // A pale round plaza, plain to see from far away.
-            s.Paint(Shade(Shapes.Paving, 1.12f)).Loft(new[] { Sculpt.Rect(4.0f, 3.7f, 0.3f), Sculpt.Rect(3.92f, 3.62f, 0.3f) }, new[] { -0.08f, 0f });
-            s.Paint(Shapes.Plaza).Loft(new[] { Sculpt.Circle(20, 3.35f, 3.35f), Sculpt.Circle(20, 3.3f, 3.3f) }, new[] { 0f, 0.012f });
-            s.Paint(Shade(Shapes.Paving, 1.05f)).Loft(new[] { Sculpt.Circle(20, 2.2f, 2.2f), Sculpt.Circle(20, 2.2f, 2.2f) }, new[] { 0.01f, 0.02f });
-            s.Paint(Shapes.Plaza).Loft(new[] { Sculpt.Circle(20, 1.9f, 1.9f), Sculpt.Circle(20, 1.9f, 1.9f) }, new[] { 0.02f, 0.03f });
+            s.Stuff(Sculpt.Of.Road).Paint(Shapes.Paving).Box(0f, -0.05f, 0f, PathWidth + 0.26f, 0.1f, PathWidth);
+            s.Paint(Shapes.Plaza).Loft(new[] { Sculpt.Circle(28, 3.35f, 3.35f), Sculpt.Circle(28, 3.3f, 3.3f) }, new[] { 0f, 0.012f });
+            s.Paint(Shapes.Paving).Loft(new[] { Sculpt.Circle(28, 2.75f, 2.75f), Sculpt.Circle(28, 2.75f, 2.75f) }, new[] { 0.01f, 0.02f });
+            s.Paint(Shapes.Plaza).Loft(new[] { Sculpt.Circle(28, 1.5f, 1.5f), Sculpt.Circle(28, 1.5f, 1.5f) }, new[] { 0.02f, 0.03f });
             return s.Done("corner");
         }
 
@@ -225,8 +203,8 @@ namespace Runner.Game
             // Thorny scrub growing out of a mossy boulder.
             var s = new Sculpt();
             int first = s.Count;
-            s.Stuff(Sculpt.Of.Rock).Paint(Shade(Shapes.Rock, 1.25f)).Ball(0f, 0.08f, 0.1f, 0.36f, 0.24f, 0.42f, 8, false);
-            s.Roughen(first, 0.05f, 9f).Fade(first, 0f, 0.3f, new Color(0.6f, 0.65f, 0.7f));
+            s.Stuff(Sculpt.Of.Boulder).Paint(Shade(Shapes.Rock, 1.2f)).Ball(0f, 0.08f, 0.1f, 0.36f, 0.24f, 0.42f, 10);
+            s.Roughen(first, 0.05f, 9f).Rounded(first).Fade(first, 0f, 0.3f, new Color(0.6f, 0.65f, 0.7f));
             s.Paint(Raw(0x2E2A24));
             var dice = new System.Random(5);
             Branch(s, Matrix4x4.identity, new Vector3(0.05f, 0.15f, -0.12f), new Vector3(0.3f, 1f, -0.2f), 0.34f, 0.035f, 3, dice);

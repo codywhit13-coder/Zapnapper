@@ -150,7 +150,8 @@ namespace Runner.Game
                 else
                 {
                     r.Hoop.localRotation = Quaternion.Euler(0f, r.Hoop.localEulerAngles.y, time * 40f);
-                    _effects.Glow(r.Hoop.localPosition, 2.1f, Shapes.Ring, 0.16f);
+                    _effects.Glow(r.Hoop.localPosition, 2.1f, Shapes.Ring, 0.12f);
+                    if (r.Ring.Mm / 1000.0 < runnerMetres + 45) Crackle(r.Hoop, time);
                 }
                 if (r.Pop < PopTime && r.Ring.Mm / 1000.0 > runnerMetres - 12) continue;
                 _shapes.Return(r.Hoop.gameObject);
@@ -169,6 +170,25 @@ namespace Runner.Game
                 if (p.y < -3.2f) piece.Box.SetActive(false);
             }
             if (_sink >= 0f && (_sink += dt) > SinkTime) _sink = -1f;
+        }
+
+        /// <summary>Little arcs that creep round a ring.</summary>
+        private void Crackle(Transform hoop, float time)
+        {
+            Vector3 centre = hoop.localPosition, across = Quaternion.Euler(0f, hoop.localEulerAngles.y, 0f) * Vector3.right;
+            int beat = Choices.Calm ? 0 : (int)(time * 11f);
+            for (int arc = 0; arc < 3; arc++)
+            {
+                float from = arc * 2.094f + time * 0.9f;
+                Vector3 last = Vector3.zero;
+                for (int k = 0; k <= 5; k++)
+                {
+                    float a = from + k * 0.17f, wild = k == 0 || k == 5 ? 0f : Mathf.PerlinNoise(beat * 3.7f + arc * 9f, k * 1.9f) - 0.5f;
+                    Vector3 p = centre + (across * Mathf.Cos(a) + Vector3.up * Mathf.Sin(a)) * (1.3f + wild * 0.55f);
+                    if (k > 0) _effects.Streak(last, p, 0.06f, new Color(1.6f, 3.2f, 2.7f, 0f));
+                    last = p;
+                }
+            }
         }
 
         private RingHoop BuildRing(Ring ring)
@@ -254,7 +274,7 @@ namespace Runner.Game
             {
                 double start = from + i * each, middle = start + each / 2;
                 _tile++;
-                Put(_models.Tiles[(_tile * 7 + _tile / 4) % _models.Tiles.Length], middle, 0f, 0f, new Vector3(1f, 1f, (float)each / Models.TileLength), start + each);
+                Put(_models.Tiles[_tile % 2 + (_tile / 2 + _tile / 8) % 2 * 2], middle, 0f, 0f, new Vector3(1f, 1f, (float)each / Models.TileLength), start + each);
                 Beside(middle, start + each);
             }
             _floorDone = to;

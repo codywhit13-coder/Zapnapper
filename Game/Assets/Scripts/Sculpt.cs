@@ -19,12 +19,16 @@ namespace Runner.Game
         private Color _color = Color.white;
         private readonly List<Vector3> _uvs = new List<Vector3>();
         private Of _stuff;
+        private float _slide;
 
         /// <summary>What a surface is made of. The numbers match "Stuff" in Painted.shader.</summary>
-        public enum Of { Plain, Stone, Boards, Slates, Plaster, Rock, Canvas, Planks, Cloth, Iron }
+        public enum Of { Plain, Stone, Boards, Slates, Plaster, Rock, Canvas, Planks, Cloth, Iron, Road, Boulder }
 
         /// <summary>Material of what comes next.</summary>
         public Sculpt Stuff(Of stuff) { _stuff = stuff; return this; }
+
+        /// <summary>Where along the pattern of the road what comes next begins, in metres.</summary>
+        public Sculpt Slide(float metres) { _slide = metres; return this; }
 
         /// <summary>Colour of what comes next. Glow 1 = shines by itself.</summary>
         public Sculpt Paint(Color color, float glow = 0f)
@@ -73,7 +77,7 @@ namespace Runner.Game
         {
             if (_stuff == Of.Plain) return Vector3.zero;
             float x = Mathf.Abs(face.x), y = Mathf.Abs(face.y), z = Mathf.Abs(face.z), kind = (float)_stuff;
-            if (y > 0.85f) return new Vector3(p.x, p.z, kind);
+            if (y > 0.85f) return new Vector3(p.x, p.z + _slide, kind);
             float up = p.y / Mathf.Sqrt(Mathf.Max(0.05f, 1f - y * y));
             return new Vector3(x > z ? p.z : p.x, up, kind);
         }
@@ -282,6 +286,9 @@ namespace Runner.Game
         // ------------------------------------------------------------ finishing
 
         /// <summary>Shares normals between touching faces, so a shape looks round.</summary>
+        /// <summary>Rounds off the shading of everything made since "first".</summary>
+        public Sculpt Rounded(int first) { Smooth(first); return this; }
+
         private void Smooth(int first)
         {
             var sums = new Dictionary<Vector3Int, Vector3>();
