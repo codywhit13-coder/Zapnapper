@@ -1,6 +1,6 @@
 """Draws the game's own lettering from strokes and saves it as a font file.
 Run:  python Art/make_font.py      (needs the free fontTools package)
-Every letter is a few thick round-ended lines, so changing one is easy."""
+Every letter is a few lines drawn with a chisel-shaped pen, so changing one is easy."""
 import math, os
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
@@ -9,7 +9,7 @@ R = 66                      # half the thickness of a line
 T, M, B = 720 - R, 366, R   # middle of the line at the top, middle and bottom of a capital
 X = 520 - R                 # top of a small letter
 D = -190 + R                # bottom of a tail
-SLANT = 0.10
+SLANT = 0.13
 
 def L(*p): return [(p[i], p[i + 1]) for i in range(0, len(p), 2)]
 def A(cx, cy, rx, ry, a, b, n=10):
@@ -94,13 +94,26 @@ g('&', 560, L(480, B, 160, 480) + A(245, 550, 100, 104, 200, -20, 10) + L(110, 3
 g('=', 440, L(66, 400, 374, 400), L(66, 220, 374, 220)); g('*', 380, L(190, T, 190, 420), L(80, 600, 300, 470), L(300, 600, 80, 470))
 g(' ', 250)
 
-def pill(pen, a, b):
-    """A thick line with round ends, always drawn in the same direction so overlaps stay solid."""
-    ang = math.atan2(b[1] - a[1], b[0] - a[0]); pts = []
-    for i in range(9): t = ang + math.pi / 2 - math.pi * (i / 8) ; pts.append((b[0] + R * math.cos(t), b[1] + R * math.sin(t)))
-    for i in range(9): t = ang - math.pi / 2 - math.pi * (i / 8) ; pts.append((a[0] + R * math.cos(t), a[1] + R * math.sin(t)))
+# The pen is a chisel: a flat, tilted tip, so uprights are heavy, cross-strokes lighter and every end is cut sharp.
+TILT = math.radians(24)
+TIP = [(x * math.cos(TILT) - y * math.sin(TILT), x * math.sin(TILT) + y * math.cos(TILT)) for x, y in ((-62, -30), (62, -30), (62, 30), (-62, 30))]
+
+def around(points):
+    """The tightest outline around some points, clockwise."""
+    points = sorted(set(points)); half = []
+    for run in (points, points[::-1]):
+        out = []
+        for q in run:
+            while len(out) > 1 and (out[-1][0] - out[-2][0]) * (q[1] - out[-2][1]) - (out[-1][1] - out[-2][1]) * (q[0] - out[-2][0]) >= 0: out.pop()
+            out.append(q)
+        half += out[:-1]
+    return half
+
+def cut(pen, a, b):
+    """The chisel drawn from a to b. Always outlined in the same direction, so overlaps stay solid."""
+    pts = around([(x + dx, y + dy) for x, y in (a, b) for dx, dy in TIP])
     pts = [(round(x + y * SLANT), round(y)) for x, y in pts]
-    pen.moveTo(pts[0]); [pen.lineTo(p) for p in pts[1:]]; pen.closePath()
+    pen.moveTo(pts[0]); [pen.lineTo(q) for q in pts[1:]]; pen.closePath()
 
 names, cmap, glyphs, metrics = ['.notdef'], {}, {}, {}
 pen = TTGlyphPen(None); glyphs['.notdef'] = pen.glyph(); metrics['.notdef'] = (400, 0)
@@ -108,13 +121,13 @@ for ch, (width, strokes) in G.items():
     name = 'u%04X' % ord(ch); names.append(name); cmap[ord(ch)] = name
     pen = TTGlyphPen(None)
     for s in strokes:
-        for a, b in zip(s, s[1:]): pill(pen, a, b)
+        for a, b in zip(s, s[1:]): cut(pen, a, b)
     glyphs[name] = pen.glyph(); metrics[name] = (width + 32, 0)
 fb = FontBuilder(1000, isTTF=True)
 fb.setupGlyphOrder(names); fb.setupCharacterMap(cmap); fb.setupGlyf(glyphs)
 fb.setupHorizontalMetrics({n: (w, fb.font['glyf'][n].xMin if hasattr(fb.font['glyf'][n], 'xMin') else 0) for n, (w, _) in metrics.items()})
 fb.setupHorizontalHeader(ascent=860, descent=-240)
-fb.setupNameTable({'familyName': 'Runner Round', 'styleName': 'Regular'})
+fb.setupNameTable({'familyName': 'Runner Chisel', 'styleName': 'Regular'})
 fb.setupOS2(sTypoAscender=860, sTypoDescender=-240, usWinAscent=860, usWinDescent=240); fb.setupPost()
 fb.font['head'].created = fb.font['head'].modified = 3880000000; fb.font.recalcTimestamp = False
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'Game', 'Assets', 'Resources', 'RunnerRound.ttf')

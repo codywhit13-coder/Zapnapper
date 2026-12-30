@@ -19,12 +19,16 @@ namespace Runner.Game
         private Color _color = Color.white;
         private readonly List<Vector3> _uvs = new List<Vector3>();
         private Of _stuff;
+        private float _slide;
 
         /// <summary>What a surface is made of. The numbers match "Stuff" in Painted.shader.</summary>
-        public enum Of { Plain, Stone, Boards, Slates, Plaster, Rock, Canvas }
+        public enum Of { Plain, Stone, Boards, Slates, Plaster, Rock, Canvas, Planks, Cloth, Iron, Road, Boulder }
 
         /// <summary>Material of what comes next.</summary>
         public Sculpt Stuff(Of stuff) { _stuff = stuff; return this; }
+
+        /// <summary>Where along the pattern of the road what comes next begins, in metres.</summary>
+        public Sculpt Slide(float metres) { _slide = metres; return this; }
 
         /// <summary>Colour of what comes next. Glow 1 = shines by itself.</summary>
         public Sculpt Paint(Color color, float glow = 0f)
@@ -73,7 +77,7 @@ namespace Runner.Game
         {
             if (_stuff == Of.Plain) return Vector3.zero;
             float x = Mathf.Abs(face.x), y = Mathf.Abs(face.y), z = Mathf.Abs(face.z), kind = (float)_stuff;
-            if (y > 0.85f) return new Vector3(p.x, p.z, kind);
+            if (y > 0.85f) return new Vector3(p.x, p.z + _slide, kind);
             float up = p.y / Mathf.Sqrt(Mathf.Max(0.05f, 1f - y * y));
             return new Vector3(x > z ? p.z : p.x, up, kind);
         }
@@ -157,6 +161,41 @@ namespace Runner.Game
             else Loft(new[] { Rect(w - soft, d - soft, soft / 2f), Rect(w, d, soft), Rect(w, d, soft), Rect(w - soft, d - soft, soft / 2f) },
                 new[] { -h, -h + soft, h - soft, h });
             _place = was;
+            return this;
+        }
+
+        /// <summary>
+        /// A curved sheet, like hanging cloth. "at" gives a point for (0-1 across, 0-1 along); "front" says roughly
+        /// which way it faces there, and only that side is made.
+        /// </summary>
+        public Sculpt Sheet(int across, int along, Func<float, float, Vector3> at, Func<float, float, Vector3> front)
+        {
+            int first = _points.Count;
+            for (int i = 0; i < across; i++)
+                for (int k = 0; k < along; k++)
+                {
+                    float a = i / (float)across, b = (i + 1f) / across, c = k / (float)along, d = (k + 1f) / along;
+                    Vector3 p = at(a, c), q = at(b, c), r = at(b, d), t = at(a, d);
+                    Quad(p, q, r, t, (p + q + r + t) / 4f - front((a + b) / 2f, (c + d) / 2f));
+                }
+            Smooth(first);
+            return this;
+        }
+
+        /// <summary>A blade of grass standing on the origin.</summary>
+        public Sculpt Blade(float wide, float tall)
+        {
+            Vector3 tip = new Vector3(0f, tall, tall * 0.25f), a = new Vector3(-wide, 0f, 0f), b = new Vector3(wide, 0f, 0f), c = new Vector3(0f, 0f, wide);
+            Triangle(a, b, tip, c);
+            Triangle(a, c, tip, b);
+            Triangle(b, c, tip, a);
+            return this;
+        }
+
+        /// <summary>Moves everything made since "first".</summary>
+        public Sculpt Shift(int first, Vector3 by)
+        {
+            for (int i = first; i < _points.Count; i++) _points[i] += by;
             return this;
         }
 
@@ -247,6 +286,9 @@ namespace Runner.Game
         // ------------------------------------------------------------ finishing
 
         /// <summary>Shares normals between touching faces, so a shape looks round.</summary>
+        /// <summary>Rounds off the shading of everything made since "first".</summary>
+        public Sculpt Rounded(int first) { Smooth(first); return this; }
+
         private void Smooth(int first)
         {
             var sums = new Dictionary<Vector3Int, Vector3>();

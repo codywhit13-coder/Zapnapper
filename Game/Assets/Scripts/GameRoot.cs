@@ -163,8 +163,23 @@ namespace Runner.Game
             FitHud();
             _swipes.Read();
             MeasureFrames();
-            Advance(Time.unscaledDeltaTime);
+            Advance(EvenTime(Time.unscaledDeltaTime));
         }
+
+        /// <summary>
+        /// The phone shows pictures at an even pace, but reports their timing with small errors, which look like
+        /// trembling. So times close to whole pictures are rounded, and what that leaves over is paid back later.
+        /// </summary>
+        private float EvenTime(float dt)
+        {
+            float pictures = Mathf.Round(dt * 60f);
+            float even = pictures >= 1f && Mathf.Abs(dt * 60f - pictures) < 0.25f ? pictures / 60f : dt;
+            _owed += dt - even;
+            if (Mathf.Abs(_owed) > 0.012f) { even = Mathf.Max(0f, even + _owed); _owed = 0f; }
+            return even;
+        }
+
+        private float _owed;
 
         /// <summary>Everything that moves whether or not the runner does.</summary>
         private void Scenery(float dt)

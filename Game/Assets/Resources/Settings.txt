@@ -13,9 +13,9 @@ BundleId = com.zapnapper.app
 
 # --- Lanes and speed ---
 LaneWidthMm = 2500
-StartSpeedMmPerSec = 10000
-TopSpeedMmPerSec = 20000
-TopSpeedAtMetres = 2000
+StartSpeedMmPerSec = 12500
+TopSpeedMmPerSec = 23000
+TopSpeedAtMetres = 1500
 
 # --- Moves ---
 LaneChangeMs = 150
@@ -52,10 +52,10 @@ BlockMinLengthMm = 2000
 BlockMaxLengthMm = 6000
 
 # --- Course layout ---
-FirstObstacleMs = 3000
+FirstObstacleMs = 2500
 # Time between rows of obstacles, at the start and at top speed.
-RowSpacingStartMs = 1500
-RowSpacingTopMs = 950
+RowSpacingStartMs = 1300
+RowSpacingTopMs = 880
 # Clear running after every corner, so nothing is hidden around it.
 ClearAfterCornerMs = 1700
 ClearBeforeCornerMs = 1000
@@ -68,7 +68,7 @@ MaxLegMetres = 220
 # --- Difficulty ---
 # How often a lane is empty, at the start and once the course is at its hardest.
 # The safe lane is the one that can always be passed.
-DifficultyTopAtMetres = 3000
+DifficultyTopAtMetres = 2200
 SafeLaneEmptyStartPercent = 65
 SafeLaneEmptyTopPercent = 35
 OtherLaneEmptyStartPercent = 45

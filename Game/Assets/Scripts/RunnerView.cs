@@ -21,9 +21,16 @@ namespace Runner.Game
 
         // Rules positions before and after the latest step, to draw smoothly in between.
         private double _fromMetres, _toMetres, _lastMetres;
-        private float _fromSide, _toSide, _fromHeight, _toHeight;
+        private float _toSide, _fromHeight, _toHeight;
 
         private float _cameraYaw, _cameraYawSpeed, _cameraSide, _cameraSideSpeed;
+        // Lane changes are drawn as one smooth sweep, easing in and out, from wherever the thief is.
+        private float _laneFrom, _laneFromSpeed, _laneTo, _laneTime = 1f, _sideSpeed;
+        private const float Sweep = 0.19f;
+        private float _bank, _bankSpeed;            // leaning into corners and lane changes
+        private float _face, _faceSpeed;            // where the thief looks, softened at the ends of a bend
+        private float _dip, _dipSpeed;              // the camera gives a little on landing
+        private float _tilt, _tiltSpeed, _wide, _wideSpeed;     // camera roll, and a wider view at speed
         private float _title;           // 1 = title view, 0 = behind the runner
         private float _shake;
         private bool _turnWasReady;
@@ -44,6 +51,9 @@ namespace Runner.Game
         /// <summary>How lively the bolt is on the title screen.</summary>
         public float TitleCharge = 0.4f;
 
+        /// <summary>How far left or right the thief is drawn, in metres. For the motion check.</summary>
+        public float DrawnSide { get; private set; }
+
         public float CameraYaw { get { return _camera.transform.localEulerAngles.y; } }
 
         public RunnerView(Shapes shapes, PathMap path, Settings settings, Camera camera, Transform root, Effects effects)
@@ -58,35 +68,56 @@ namespace Runner.Game
             _figure = new HeroView(shapes, _hero);
             _root = root;
             _bolt = Object.Instantiate(Resources.Load<StolenBolt>("StolenBolt"), _figure.Hand, false);     // once, at start-up
-            _wing = shapes.Part(WingMesh(), _hero, Vector3.zero);
+            _wing = shapes.Part(WingMesh(), _hero, Vector3.zero, shapes.Fabric);
             _cloud = new CloudView(shapes, root, effects);
         }
 
-        /// <summary>A patched kite that opens for a glide.</summary>
+        /// <summary>A patched sailcloth wing on bent ribs, which opens for a glide.</summary>
         private static Mesh WingMesh()
         {
-            Color pink = new Color(0.62f, 0.16f, 0.13f), cream = new Color(0.62f, 0.60f, 0.55f), rib = new Color(0.20f, 0.16f, 0.13f);
+            Color red = new Color(0.50f, 0.15f, 0.12f), cream = new Color(0.52f, 0.49f, 0.42f), rib = new Color(0.17f, 0.13f, 0.10f);
             var s = new Sculpt();
             for (int side = -1; side <= 1; side += 2)
             {
-                Matrix4x4 place = Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(0f, 0f, side * 13f) * Quaternion.Euler(90f, 0f, 0f), Vector3.one);
-                s.Place = place;
-                s.Paint(pink, 0.08f).Slab(new[] { new Vector2(0f, 0.75f), new Vector2(side * 0.95f, 0.28f), new Vector2(0f, -0.45f) }, 0f, 0.05f);
-                s.Paint(cream, 0.05f).Slab(new[] { new Vector2(side * 0.95f, 0.28f), new Vector2(side * 0.72f, -0.55f), new Vector2(0f, -0.45f) }, 0f, 0.05f);
-                s.Paint(pink, 0.08f).Slab(new[] { new Vector2(side * 0.95f, 0.28f), new Vector2(side * 1.85f, -0.32f), new Vector2(side * 0.72f, -0.55f) }, 0f, 0.05f);
-                s.Paint(rib).Bar(0f, 0.75f, side * 1.85f, -0.30f, 0.06f, -0.02f, 0.08f);
-                s.Bar(0f, 0.1f, side * 0.95f, 0.26f, 0.045f, -0.02f, 0.07f);
+                s.At(0f, 0f, 0f);
+                int way = side;
+                // a = from the spine to the tip, b = from the front to the back.
+                System.Func<float, float, Vector3> cloth = (a, b) =>
+                {
+                    float between = Mathf.Abs(Mathf.Sin(a * 3f * Mathf.PI));
+                    float front = 0.80f - 0.12f * a - 0.95f * a * a, back = -0.66f + 0.20f * between + 0.10f * a;
+                    return new Vector3(way * 1.9f * a, 0.40f * a - 0.10f * a * a + Mathf.Sin(b * Mathf.PI) * (0.07f + 0.09f * between), Mathf.Lerp(front, back, b));
+                };
+                s.Stuff(Sculpt.Of.Cloth);
+                for (int panel = 0; panel < 3; panel++)
+                {
+                    float from = panel / 3f;
+                    System.Func<float, float, Vector3> piece = (a, b) => cloth(from + a / 3f, b);
+                    s.Paint(panel == 1 ? cream : red).Sheet(5, 5, piece, (a, b) => Vector3.up).Sheet(5, 5, piece, (a, b) => Vector3.down);
+                }
+                s.Stuff(Sculpt.Of.Boards).Paint(rib);
+                for (int k = 0; k <= 3; k++)
+                    for (int i = 0; i < 4; i++) Rod(s, cloth(k / 3f, i / 4f), cloth(k / 3f, (i + 1) / 4f), 0.045f);
+                for (int i = 0; i < 6; i++) Rod(s, cloth(i / 6f, 0f), cloth((i + 1) / 6f, 0f), 0.06f);
             }
-            s.At(0f, 0f, 0f).Paint(rib).Box(0f, 0f, 0.1f, 0.07f, 0.09f, 1.3f);
-            return s.Done("wing");
+            return s.At(0f, 0f, 0f).Done("wing");
+        }
+
+        private static void Rod(Sculpt s, Vector3 from, Vector3 to, float thick)
+        {
+            s.Place = Matrix4x4.TRS(from, Quaternion.LookRotation(to - from), Vector3.one);
+            float length = (to - from).magnitude;
+            s.Box(0f, 0f, length / 2f, thick, thick, length + 0.02f);
         }
 
         public void Begin(bool title)
         {
             _fromMetres = _toMetres = _lastMetres = 0;
-            _fromSide = _toSide = _fromHeight = _toHeight = 0f;
+            _toSide = _fromHeight = _toHeight = 0f;
             _cameraYaw = _cameraYawSpeed = _cameraSide = _cameraSideSpeed = 0f;
             _title = title ? 1f : 0f;
+            _laneFrom = _laneTo = _laneFromSpeed = _sideSpeed = _bank = _bankSpeed = _face = _faceSpeed = _dip = _dipSpeed = _tilt = _tiltSpeed = _wide = _wideSpeed = 0f;
+            _laneTime = 1f;
             _shake = 0f;
             _turnWasReady = false;
             _lateTurnOffset = Vector3.zero;
@@ -101,7 +132,6 @@ namespace Runner.Game
         public void Stepped(Run run)
         {
             _fromMetres = _toMetres;
-            _fromSide = _toSide;
             _fromHeight = _toHeight;
             _toMetres = run.PositionMm / 1000.0;
             _toSide = run.SideMm / 1000f;
@@ -115,6 +145,8 @@ namespace Runner.Game
                                 - _path.At(_toMetres, _toSide, false, out ignored);
             }
             _turnWasReady = run.TurnReady;
+            float lane = run.TargetLane * _s.LaneWidthMm / 1000f;
+            if (lane != _laneTo) { _laneFrom = DrawnSide; _laneFromSpeed = _sideSpeed; _laneTo = lane; _laneTime = 0f; }
             if (run.Events != StepEvents.None) React(run.Events);
         }
 
@@ -129,6 +161,12 @@ namespace Runner.Game
                 _wobble = 1f;
                 _shake = 1f;
                 _effects.Burst(chest, 10, 4f, 0.05f, new Color(1f, 0.6f, 0.4f, 0f));
+            }
+            if ((e & StepEvents.Landed) != 0)
+            {
+                bool glided = (e & StepEvents.GlideEnded) != 0;
+                _figure.Land(glided ? 3.0f : 1.9f);
+                _dipSpeed -= glided ? 3.2f : 1.7f;
             }
             if ((e & (StepEvents.Jumped | StepEvents.Landed)) != 0)
                 for (int i = 0; i < 7; i++)
@@ -180,8 +218,8 @@ namespace Runner.Game
             }
 
             double metres = _fromMetres + (_toMetres - _fromMetres) * between;
-            float side = Mathf.Lerp(_fromSide, _toSide, between);
             float height = Mathf.Lerp(_fromHeight, _toHeight, between);
+            float side = Across(dt);
             float speed = run.SpeedMmPerSec / 1000f;
 
             float yaw;
@@ -193,18 +231,26 @@ namespace Runner.Game
             position.y = height;
 
             _hero.localPosition = _place = position;
-            _hero.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            // The view and the body start into a bend a moment early, once it is certain.
+            float ahead;
+            _path.At(metres + speed * 0.09f, 0f, straightOn, out ahead);
+            float before = _face;
+            if (dt > 0f) _face = Mathf.SmoothDampAngle(_face, ahead, ref _faceSpeed, 0.075f, Mathf.Infinity, dt);
+            float turning = dt > 0f ? Mathf.DeltaAngle(before, _face) / dt : 0f;
+            float into = Mathf.Clamp(_sideSpeed * 1.15f, -20f, 20f);
+            _hero.localRotation = Quaternion.Euler(0f, _face + (run.Gliding ? 0.4f : 1f) * into, 0f);
             _yaw = yaw;
 
             // Lean into lane changes, wobble after a stumble.
-            float follow = 1f - Mathf.Exp(-dt * 24f);
-            float lean = Mathf.Clamp((_toSide - _fromSide) * 60f, -22f, 22f);
-            _roll = Mathf.Lerp(_roll, -lean, follow);
+            float lean = Mathf.Clamp(_sideSpeed * 1.0f + turning * 0.075f, -20f, 20f);
+            if (dt > 0f) _bank = Mathf.SmoothDamp(_bank, -lean, ref _bankSpeed, 0.06f, Mathf.Infinity, dt);
+            _roll = _bank;
+            _figure.Drift = _sideSpeed + turning * 0.035f;
             _wobble = Mathf.MoveTowards(_wobble, 0f, dt * 1.6f);
             float stagger = Mathf.Sin(_wobble * 22f) * 22f * _wobble;
             _glide = Mathf.MoveTowards(_glide, run.Gliding ? 1f : 0f, dt * (run.Gliding ? 3f : 2f));
             float open = Mathf.SmoothStep(0f, 1f, _glide);
-            _figure.Body.localRotation = Quaternion.Euler(open * 26f, lean * 0.5f, _roll + stagger);
+            _figure.Body.localRotation = Quaternion.Euler(open * 26f, 0f, _roll + stagger);
 
             HeroView.Act act = run.Gliding ? HeroView.Act.Glide : run.Sliding ? HeroView.Act.Slide
                 : run.InAir ? (_toHeight >= _fromHeight ? HeroView.Act.Jump : HeroView.Act.Fall) : HeroView.Act.Run;
@@ -235,9 +281,39 @@ namespace Runner.Game
             if (!overGap) Shadow(position, height, false);
             Trails(run, act, charge, position, yaw, dt);
 
-            MoveCamera(position, side, yaw, speed, dt);
+            Rush(position, yaw, speed, dt);
+            MoveCamera(position, side, _face, speed, dt);
             _cloud.Chase(run, _s, position, yaw, _camera.transform.localPosition, dt);
         }
+
+        /// <summary>Sideways place, easing out of one lane and into the next.</summary>
+        private float Across(float dt)
+        {
+            _laneTime += dt;
+            float t = Mathf.Clamp01(_laneTime / Sweep), t2 = t * t, t3 = t2 * t;
+            float start = _laneFromSpeed * Sweep;
+            DrawnSide = (2f * t3 - 3f * t2 + 1f) * _laneFrom + (t3 - 2f * t2 + t) * start + (3f * t2 - 2f * t3) * _laneTo;
+            _sideSpeed = ((6f * t2 - 6f * t) * (_laneFrom - _laneTo) + (3f * t2 - 4f * t + 1f) * start) / Sweep;
+            return DrawnSide;
+        }
+
+        /// <summary>Rain and spray streak past low on both sides, more with speed.</summary>
+        private void Rush(Vector3 position, float yaw, float speed, float dt)
+        {
+            float fast = Mathf.InverseLerp(11f, 22f, speed);
+            if (Choices.Calm || fast <= 0f) return;
+            _rush -= dt * Mathf.Lerp(4f, 26f, fast);
+            while (_rush < 0f)
+            {
+                _rush += 1f;
+                Vector3 forward = PathMap.Forward(yaw), right = PathMap.Right(yaw);
+                float edge = (_effects.Random(0f, 1f) < 0.5f ? -1f : 1f) * _effects.Random(4.2f, 7.5f);
+                _effects.Throw(position + forward * 24f + right * edge - Vector3.up * (position.y - _effects.Random(0.2f, 3.6f)), -forward * (speed * 0.45f), 0.8f, 0.022f,
+                    new Color(0.24f, 0.29f, 0.36f, 0f) * Mathf.Lerp(0.5f, 1f, fast), 0f, 0f, true);
+            }
+        }
+
+        private float _rush;
 
         /// <summary>The bolt sits in the thief's fist but keeps upright, however the arm swings.</summary>
         private void Hold(float low)
@@ -288,18 +364,30 @@ namespace Runner.Game
         private void MoveCamera(Vector3 position, float side, float yaw, float speed, float dt)
         {
             dt = Mathf.Max(dt, 0.0001f);     // smoothing divides by it
-            _cameraYaw = Mathf.SmoothDampAngle(_cameraYaw, yaw, ref _cameraYawSpeed, 0.10f, Mathf.Infinity, dt);
-            _cameraSide = Mathf.SmoothDamp(_cameraSide, side, ref _cameraSideSpeed, 0.10f, Mathf.Infinity, dt);
+            _cameraYaw = Mathf.SmoothDampAngle(_cameraYaw, yaw, ref _cameraYawSpeed, 0.09f, Mathf.Infinity, dt);
+            _cameraSide = Mathf.SmoothDamp(_cameraSide, side, ref _cameraSideSpeed, 0.13f, Mathf.Infinity, dt);
+
+            // Little answers to what the thief does: a dip on landing, a slight roll, a wider view at speed.
+            int steps = Mathf.Clamp(Mathf.CeilToInt(dt / 0.009f), 1, 12);
+            float h = Mathf.Min(dt, 0.1f) / steps;
+            for (int i = 0; i < steps; i++)
+            {
+                _dipSpeed += (-_dip * 13f * 13f - 2f * 0.6f * 13f * _dipSpeed) * h;
+                _dip += _dipSpeed * h;
+            }
+            bool calm = Choices.Calm;
+            _tilt = Mathf.SmoothDamp(_tilt, calm ? 0f : Mathf.Clamp(_bank * 0.16f, -3f, 3f), ref _tiltSpeed, 0.12f, Mathf.Infinity, dt);
+            _wide = Mathf.SmoothDamp(_wide, calm ? 0f : Mathf.InverseLerp(10f, 22f, speed) * 0.09f + _glide * 0.05f, ref _wideSpeed, 0.35f, Mathf.Infinity, dt);
 
             // Follow most, not all, of a lane change, and little of a jump.
-            Vector3 focus = position - PathMap.Right(yaw) * side + PathMap.Right(_cameraYaw) * (Mathf.Lerp(_cameraSide * 0.65f, side, Ease(_title)));
+            Vector3 focus = position - PathMap.Right(yaw) * side + PathMap.Right(_cameraYaw) * (Mathf.Lerp(_cameraSide * 0.74f, side, Ease(_title)));
             float air = Mathf.SmoothStep(0f, 1f, _glide), title = Ease(_title);
             focus.y = Mathf.Max(0f, position.y) * Mathf.Lerp(0.25f, 0.9f, air);
 
             // On the title screen the camera is in front, low and close. It swings round when the run starts.
             float orbit = _cameraYaw + 196f * title;
-            Vector3 eye = focus - PathMap.Forward(orbit) * Mathf.Lerp(Mathf.Lerp(7.2f, 9.5f, air), 5.6f, title)
-                + Vector3.up * Mathf.Lerp(Mathf.Lerp(5.0f, 4.2f, air), 1.25f, title);
+            Vector3 eye = focus - PathMap.Forward(orbit) * Mathf.Lerp(Mathf.Lerp(6.9f, 9.5f, air), 5.6f, title)
+                + Vector3.up * (Mathf.Lerp(Mathf.Lerp(4.45f, 4.2f, air), 1.25f, title) + (calm ? 0f : _dip * (1f - title)));
             Vector3 look = focus + PathMap.Forward(orbit) * (6.5f * (1f - title)) + Vector3.up * Mathf.Lerp(0.8f, 1.45f, title);
 
             _shake = Mathf.MoveTowards(_shake, 0f, dt * 2.8f);
@@ -310,10 +398,11 @@ namespace Runner.Game
             }
             _camera.transform.localPosition = eye;
             _camera.transform.LookAt(look);
+            _camera.transform.localRotation *= Quaternion.Euler(0f, 0f, _tilt * (1f - title));
 
             // Tall phones get a taller view so the side lanes still fit; wider windows, as on an iPad, need less.
             float wanted = 2f * Mathf.Atan(Mathf.Tan(21f * Mathf.Deg2Rad) / _camera.aspect) * Mathf.Rad2Deg;
-            _camera.fieldOfView = Mathf.Clamp(wanted, 55f, 78f) * Mathf.Lerp(1f, 0.82f, title);
+            _camera.fieldOfView = Mathf.Clamp(wanted, 55f, 78f) * Mathf.Lerp(1f + _wide, 0.82f, title);
         }
 
         /// <summary>A tumble, then the cloud swoops in, takes its bolt back and enjoys it.</summary>

@@ -8,7 +8,7 @@ namespace Runner.Game
     /// <summary>Everything written on the screen: score, bars, title, end card and the settings card.</summary>
     public sealed class Hud
     {
-        private static readonly Color Gold = new Color(1f, 0.80f, 0.36f), Pale = new Color(0.92f, 0.95f, 0.98f);
+        private static readonly Color Gold = new Color(1f, 0.80f, 0.36f), Pale = new Color(0.92f, 0.95f, 0.98f), Steel = new Color(0.62f, 0.76f, 0.94f);
         private static readonly Color Card = new Color(0.035f, 0.05f, 0.075f, 0.86f), Dark = new Color(0.03f, 0.045f, 0.065f, 0.72f);
         private static readonly Color Lilac = new Color(0.70f, 0.80f, 0.90f);
 
@@ -80,7 +80,7 @@ namespace Runner.Game
 
             _safe = Rect(go.transform, "Safe area", Vector2.zero, Vector2.one);
             _score = Label(_safe, 118, 0f, 0.885f, 1f, 1f);
-            Tone(_score, Color.white, Gold);
+            Tone(_score, Color.white, Steel);
 
             _chargeFill = Bar(_boltIcon, new Color(0.62f, 0.86f, 1f), 0.858f, out _charge, out _chargeIcon);
             _chargeColor = _chargeFill.GetComponent<Image>();
@@ -95,9 +95,8 @@ namespace Runner.Game
             _titleCard = Rect(_safe, "Title", Vector2.zero, Vector2.one);
             Text name = Label(_titleCard, 178, 0f, 0.82f, 1f, 0.96f);
             name.text = "";
-            Tone(name, Color.white, new Color(0.45f, 0.74f, 1f));
-            Heavy(name, 7f);
-            name.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 4f);
+            Tone(name, new Color(0.97f, 0.99f, 1f), new Color(0.42f, 0.62f, 0.86f));
+            Heavy(name, 4f);
             Name = name;
             Text line = Label(_titleCard, 46, 0.05f, 0.775f, 0.95f, 0.825f);
             line.text = "You stole its lightning. Run!";
@@ -109,7 +108,7 @@ namespace Runner.Game
             help.lineSpacing = 1.12f;
             _titleTap = Label(_titleCard, 74, 0f, 0.29f, 1f, 0.36f);
             _titleTap.text = "Tap to run";
-            Tone(_titleTap, Color.white, Gold);
+            Tone(_titleTap, Color.white, Steel);
             _titleSettings = Button(_titleCard, "Settings", 0.3f, 0.04f, 0.7f, 0.098f);
 
             _endCard = Rect(_safe, "End", Vector2.zero, Vector2.one);
@@ -123,14 +122,14 @@ namespace Runner.Game
             _endWords.color = Pale;
             _endTap = Label(_endCard, 64, 0.08f, 0.115f, 0.92f, 0.182f);
             _endTap.text = "Tap to run again";
-            Tone(_endTap, Color.white, Gold);
+            Tone(_endTap, Color.white, Steel);
             _endSettings = Button(_endCard, "Settings", 0.32f, 0.058f, 0.68f, 0.108f);
 
             _pauseCard = Rect(_safe, "Pause", Vector2.zero, Vector2.one);
             Panel(_pauseCard, 0.1f, 0.42f, 0.9f, 0.68f, Card);
             Text paused = Label(_pauseCard, 112, 0.1f, 0.58f, 0.9f, 0.67f);
             paused.text = "Paused";
-            Tone(paused, Color.white, Gold);
+            Tone(paused, Color.white, Steel);
             Label(_pauseCard, 56, 0.1f, 0.51f, 0.9f, 0.58f).text = "Tap to carry on";
             _pauseSettings = Button(_pauseCard, "Settings", 0.3f, 0.44f, 0.7f, 0.495f);
 
@@ -138,7 +137,7 @@ namespace Runner.Game
             Panel(_settingsCard, 0.05f, 0.24f, 0.95f, 0.76f, new Color(0.045f, 0.06f, 0.09f, 0.97f));
             Text heading = Label(_settingsCard, 84, 0.1f, 0.675f, 0.9f, 0.75f);
             heading.text = "Settings";
-            Tone(heading, Color.white, Gold);
+            Tone(heading, Color.white, Steel);
             Choice("Music", 0.605f, () => Choices.Music, v => Choices.Music = v);
             Choice("Sounds", 0.535f, () => Choices.Sound, v => Choices.Sound = v);
             Choice("Vibration", 0.465f, () => Choices.Vibration, v => Choices.Vibration = v);
