@@ -33,6 +33,7 @@ namespace Runner.Game
             Block = Shed();
             Spark = Star();
             Ring = new Sculpt().Paint(Shapes.Ring, 0.75f).Hoop(1.3f, 0.085f).Paint(Shapes.Edge, 1f).Hoop(1.3f, 0.03f, 28, 4).Done("ring");
+            _worn = true;
             for (int i = 0; i < Villages.Length; i++) Villages[i] = Village(i);
             Cliff = CliffVillage();
             Mill = Windmill();
@@ -42,11 +43,20 @@ namespace Runner.Game
             Kite = KiteWithTail();
             Islet = Rocks();
             Lighthouse = Beacon();
+            _worn = false;
         }
 
         private static Color Shade(Color c, float by) { return new Color(c.r * by, c.g * by, c.b * by, 1f); }
 
-        private static Color Rgb(int hex) { return new Color((hex >> 16 & 255) / 255f, (hex >> 8 & 255) / 255f, (hex & 255) / 255f, 1f); }
+        private static bool _worn;      // scenery: colours washed out and darkened by the weather
+
+        private static Color Rgb(int hex)
+        {
+            var c = new Color((hex >> 16 & 255) / 255f, (hex >> 8 & 255) / 255f, (hex & 255) / 255f, 1f);
+            if (!_worn) return c;
+            float grey = c.grayscale;
+            return new Color(Mathf.Lerp(grey, c.r, 0.45f) * 0.62f, Mathf.Lerp(grey, c.g, 0.45f) * 0.65f, Mathf.Lerp(grey, c.b, 0.45f) * 0.70f, 1f);
+        }
 
         // ------------------------------------------------------------ path
 
@@ -63,7 +73,7 @@ namespace Runner.Game
                 Sculpt.Rect(0.15f, 0.15f, 0.05f), Sculpt.Rect(1.3f, 1.1f, 0.4f), Sculpt.Rect(2.7f, 2.0f, 0.6f), Sculpt.Rect(3.7f, 2.5f, 0.5f), Sculpt.Rect(4.05f, 2.5f, 0.05f)
             }, new[] { -deep, -deep * 0.72f, -deep * 0.42f, -1.5f, -0.5f });
             s.Roughen(first, 0.32f, -0.8f);
-            s.Fade(first, -deep, -0.5f, new Color(0.42f, 0.36f, 0.62f));
+            s.Fade(first, -deep, -0.5f, new Color(0.40f, 0.44f, 0.50f));
 
             s.Paint(Shapes.Grout).Box(0f, -0.32f, 0f, PathWidth + 0.5f, 0.5f, TileLength);
 
@@ -105,7 +115,7 @@ namespace Runner.Game
 
         private static void Stone(Sculpt s, System.Random dice, float x, float z, float halfX, float halfZ)
         {
-            float tone = 0.88f + (float)dice.NextDouble() * 0.22f, warm = ((float)dice.NextDouble() - 0.5f) * 0.07f;
+            float tone = 0.88f + (float)dice.NextDouble() * 0.22f, warm = ((float)dice.NextDouble() - 0.5f) * 0.03f;
             Color c = Shade(Shapes.Paving, tone);
             s.Paint(new Color(c.r + warm, c.g + warm * 0.5f, c.b));
             s.At(x, 0f, z).Loft(new[] { Sculpt.Rect(halfX, halfZ), Sculpt.Rect(halfX - 0.05f, halfZ - 0.05f) }, new[] { -0.09f, 0f });
@@ -120,7 +130,7 @@ namespace Runner.Game
                 Sculpt.Rect(0.2f, 0.2f, 0.05f), Sculpt.Rect(1.6f, 1.5f, 0.5f), Sculpt.Rect(3.0f, 2.8f, 0.8f), Sculpt.Rect(3.8f, 3.5f, 0.6f), Sculpt.Rect(4.05f, 3.75f, 0.05f)
             }, new[] { -9f, -6.5f, -3.6f, -1.5f, -0.5f });
             s.Roughen(first, 0.4f, -0.8f);
-            s.Fade(first, -9f, -0.5f, new Color(0.42f, 0.36f, 0.62f));
+            s.Fade(first, -9f, -0.5f, new Color(0.40f, 0.44f, 0.50f));
             s.Paint(Shapes.Grout).Box(0f, -0.32f, 0f, PathWidth + 0.6f, 0.5f, PathWidth);
             // A pale round plaza, plain to see from far away.
             s.Paint(Shade(Shapes.Paving, 1.12f)).Loft(new[] { Sculpt.Rect(4.0f, 3.7f, 0.3f), Sculpt.Rect(3.92f, 3.62f, 0.3f) }, new[] { -0.08f, 0f });
@@ -202,7 +212,7 @@ namespace Runner.Game
             var s = new Sculpt();
             s.Paint(Shade(Shapes.Grass, 0.85f)).Ball(0f, 0.16f, 0f, 0.34f, 0.28f, 0.36f, 7, false);
             s.Paint(Shade(Shapes.Grass, 1.1f)).Ball(0.12f, 0.2f, 0.42f, 0.24f, 0.22f, 0.26f, 7, false);
-            s.Paint(Rgb(0xF2A7C6), 0.25f);
+            s.Paint(Rgb(0x6E7F6A));
             s.Ball(-0.1f, 0.42f, -0.06f, 0.07f, 0.07f, 0.07f, 5, false).Ball(0.14f, 0.38f, 0.1f, 0.06f, 0.06f, 0.06f, 5, false).Ball(0.1f, 0.43f, 0.45f, 0.06f, 0.06f, 0.06f, 5, false);
             return s.Done("bush");
         }
@@ -212,8 +222,8 @@ namespace Runner.Game
         {
             var s = new Sculpt();
             s.Paint(Shapes.DarkWood).Pillar(0f, -0.2f, 0f, 0.05f, 0.035f, 2.3f, 5);
-            s.Paint(Rgb(0xB9568F)).Slab(new[] { new Vector2(0.02f, 2.05f), new Vector2(0.02f, 1.7f), new Vector2(0.72f, 1.9f) }, 0f, 0.03f);
-            s.Paint(Rgb(0xD9B9E8)).Slab(new[] { new Vector2(0.02f, 1.62f), new Vector2(0.02f, 1.34f), new Vector2(0.55f, 1.5f) }, 0f, 0.03f);
+            s.Paint(Rgb(0x7A2E2C)).Slab(new[] { new Vector2(0.02f, 2.05f), new Vector2(0.02f, 1.7f), new Vector2(0.72f, 1.9f) }, 0f, 0.03f);
+            s.Paint(Rgb(0x6C7682)).Slab(new[] { new Vector2(0.02f, 1.62f), new Vector2(0.02f, 1.34f), new Vector2(0.55f, 1.5f) }, 0f, 0.03f);
             return s.Done("flag");
         }
 
@@ -326,7 +336,7 @@ namespace Runner.Game
                 Sculpt.Circle(9, radius * 0.66f, radius * 0.62f), Sculpt.Circle(9, radius * 0.94f, radius * 0.92f, 0.5f), Sculpt.Circle(9, radius, radius)
             }, new[] { -depth, -depth * 0.7f, -depth * 0.38f, -depth * 0.12f, 0f });
             s.Roughen(first, radius * 0.07f, y - 0.05f);
-            s.Fade(first, y - depth, y, new Color(0.45f, 0.38f, 0.66f));
+            s.Fade(first, y - depth, y, new Color(0.42f, 0.46f, 0.52f));
             s.Paint(Shapes.Grass).Loft(new[] { Sculpt.Circle(12, radius * 1.03f, radius * 1.03f), Sculpt.Circle(12, radius * 1.05f, radius * 1.05f), Sculpt.Circle(12, radius * 0.92f, radius * 0.92f) },
                 new[] { -radius * 0.08f, 0f, radius * 0.06f });
         }
@@ -335,7 +345,7 @@ namespace Runner.Game
         {
             Color[] walls = { Rgb(0xC9A6B8), Rgb(0xB79AC9), Rgb(0xD1B4A4), Rgb(0xA893C4) };
             Color[] roofs = { Rgb(0x6E3560), Rgb(0x3F4A86), Rgb(0x7D3F4F), Rgb(0x4B2F70) };
-            Color window = Rgb(0xFFC56B);
+            Color window = Shapes.Warm;
             float w = 1.3f, d = 1.5f, h = 1.7f + (salt % 3) * 0.55f;
             s.At(x, y, z, 0f, turn, 0f, size);
             s.Paint(walls[salt % 4]).Box(0f, h / 2f - 0.2f, 0f, w * 2f, h + 0.4f, d * 2f);
@@ -400,7 +410,7 @@ namespace Runner.Game
                 Sculpt.Circle(9, 5.6f, 5.2f), Sculpt.Circle(9, 4.4f, 4.2f, 0.5f)
             }, new[] { -16f, -9f, -1f, 6f, 12f, 17f });
             s.Roughen(first, 0.7f, 16.5f);
-            s.Fade(first, -16f, 14f, new Color(0.42f, 0.36f, 0.66f));
+            s.Fade(first, -16f, 14f, new Color(0.40f, 0.44f, 0.50f));
             s.At(0f, 0f, 0f).Paint(Shapes.Grass).Loft(new[] { Sculpt.Circle(10, 4.7f, 4.4f), Sculpt.Circle(10, 4.2f, 4f) }, new[] { 16.6f, 17.3f });
             for (int i = 0; i < 11; i++)
             {
@@ -421,7 +431,7 @@ namespace Runner.Game
             Ground(s, 0f, 0f, 0f, 4.2f, 5.6f, 2);
             s.At(0f, 0f, 0f).Paint(Rgb(0xCDB3CC)).Loft(new[] { Sculpt.Circle(8, 1.7f, 1.7f, 0.5f), Sculpt.Circle(8, 1.1f, 1.1f, 0.5f) }, new[] { 0.1f, 5.6f });
             s.Paint(Rgb(0x6E3560)).Loft(new[] { Sculpt.Circle(8, 1.35f, 1.35f, 0.5f), Sculpt.Circle(8, 0.08f, 0.08f, 0.5f) }, new[] { 5.5f, 7.3f });
-            s.Paint(Rgb(0xFFC56B), 1f).Box(0f, 1.4f, -1.52f, 0.7f, 1.3f, 0.2f).Box(0f, 3.7f, -1.3f, 0.5f, 0.7f, 0.15f);
+            s.Paint(Shapes.Warm, 1f).Box(0f, 1.4f, -1.52f, 0.7f, 1.3f, 0.2f).Box(0f, 3.7f, -1.3f, 0.5f, 0.7f, 0.15f);
             s.Box(1.35f, 2.8f, 0f, 0.15f, 0.7f, 0.5f).Box(-1.35f, 2.8f, 0f, 0.15f, 0.7f, 0.5f);
             s.Paint(Shapes.DarkWood).Box(0f, 5.4f, -1.3f, 0.3f, 0.3f, 0.9f);
             House(s, 2.6f, 0.2f, 1.2f, 30f, 0.6f, 1);
@@ -438,7 +448,7 @@ namespace Runner.Game
                 s.At(0f, 0f, 0f, 0f, 0f, i * 90f + 12f);
                 s.Paint(Shapes.DarkWood).Box(0f, 1.9f, 0f, 0.13f, 3.8f, 0.1f);
                 s.Paint(Rgb(0xEAD9EE)).Box(0.45f, 2.3f, 0.02f, 0.75f, 2.7f, 0.05f);
-                s.Paint(Rgb(0xB9568F)).Box(0.45f, 3.3f, 0f, 0.77f, 0.5f, 0.06f).Box(0.45f, 1.5f, 0f, 0.77f, 0.4f, 0.06f);
+                s.Paint(Rgb(0x7A2E2C)).Box(0.45f, 3.3f, 0f, 0.77f, 0.5f, 0.06f).Box(0.45f, 1.5f, 0f, 0.77f, 0.4f, 0.06f);
             }
             s.At(0f, 0f, 0f).Paint(Shapes.Ink).Ball(0f, 0f, -0.06f, 0.25f, 0.25f, 0.2f, 7, false);
             return s.Done("sails");
@@ -473,7 +483,7 @@ namespace Runner.Game
                 }
                 s.Loft(outlines, y);
             }
-            s.Paint(Rgb(0xFFC56B), 1f).Pillar(0f, -2.62f, 0f, 0.4f, 0.52f, 0.14f, 8);
+            s.Paint(Shapes.Warm, 1f).Pillar(0f, -2.62f, 0f, 0.4f, 0.52f, 0.14f, 8);
             s.Paint(Rgb(0xE6C79A));
             for (int i = 0; i < 4; i++) s.At((i % 2 - 0.5f) * 0.8f, -3.2f, (i / 2 - 0.5f) * 0.8f).Box(0f, 0f, 0f, 0.05f, 1.3f, 0.05f);
             s.At(0f, 0f, 0f).Paint(Shapes.Wood).Box(0f, -4.1f, 0f, 1.05f, 0.75f, 1.05f, 0.1f);

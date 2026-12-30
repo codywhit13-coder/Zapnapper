@@ -45,6 +45,7 @@ namespace Runner.Game
         {
             _folder = Argument("-check");
             if (_folder == null) return;
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-calm") >= 0) Choices.PretendCalm();
             float.TryParse(Argument("-notch-top"), NumberStyles.Float, CultureInfo.InvariantCulture, out _notchTop);
             float.TryParse(Argument("-notch-bottom"), NumberStyles.Float, CultureInfo.InvariantCulture, out _notchBottom);
             _view = GetComponentInChildren<Camera>();
@@ -122,7 +123,7 @@ namespace Runner.Game
             // The longest texts the game can show.
             _hud.Score(1234567);
             _hud.ShowEnd(1234567, "Two stumbles. The cloud caught you.", "The Cloud: That looked very stationary.", "Best: 1234567 m", false);
-            _hud.Readout("Step 4 test build    120 fps    slowest 1000 ms    20.0 m/s");
+            _hud.Readout("Storm test build    120 fps    slowest 1000 ms    20.0 m/s");
             yield return Picture("18-longest-text");
             _hud.OpenSettings();
             yield return Picture("30-settings");
@@ -132,6 +133,7 @@ namespace Runner.Game
             _hud.Pop("Bolt full! Jump to glide", 1f);
             yield return Picture("29-longest-pop");
 
+            yield return Flicker();
             yield return Speed();
             yield return Hear();
             string button = _hud.TryButtons();
@@ -162,6 +164,56 @@ namespace Runner.Game
             for (int i = 0; i < 20000 && _run.End == RunEnd.None; i++) MoveOn(crash);
             for (int i = 0; i < 12; i++) { for (int k = 0; k < 5; k++) Advance(Tick); yield return Picture("film-d" + i.ToString("00")); }
             Application.Quit();
+        }
+
+        /// <summary>
+        /// Two seconds of a fully charged bolt close to the camera, where it lights the most. Counts how much
+        /// of the screen flashes more than three times in a second, as the web's accessibility rules define a flash:
+        /// a rise and a fall of at least a tenth of full brightness. A quarter of the screen is the limit.
+        /// </summary>
+        private IEnumerator Flicker()
+        {
+            const int across = 24, down = 48, frames = 120;
+            Prepare(5, true);
+            _state = State.Title;
+            _hud.ShowTitle("");
+            _runnerView.TitleCharge = 1f;
+            var last = new float[across * down];        // brightness at the latest turning point
+            var way = new int[across * down];
+            var turns = new List<int>[across * down];
+            for (int i = 0; i < turns.Length; i++) turns[i] = new List<int>();
+            int w = Screen.width, h = Screen.height;
+            var shot = new Texture2D(w, h, TextureFormat.RGB24, false);
+            for (int f = 0; f < frames + 20; f++)
+            {
+                Advance(Tick);
+                yield return new WaitForEndOfFrame();
+                shot.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+                Color32[] pixels = shot.GetPixels32();
+                for (int i = 0; i < last.Length; i++)
+                {
+                    float light = 0f;
+                    int x0 = i % across * w / across, y0 = i / across * h / down;
+                    for (int k = 0; k < 16; k++)
+                    {
+                        Color c = ((Color)pixels[(y0 + k / 4 * h / down / 4) * w + x0 + k % 4 * w / across / 4]).linear;
+                        light += (0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b) / 16f;
+                    }
+                    if (f < 20) { last[i] = light; continue; }      // the light settles first
+                    float change = light - last[i];
+                    if (way[i] != 0 && change * way[i] > 0f) last[i] = light;
+                    else if (Mathf.Abs(change) >= 0.1f) { way[i] = change > 0f ? 1 : -1; last[i] = light; turns[i].Add(f); }
+                }
+            }
+            Destroy(shot);
+            _runnerView.TitleCharge = 0.4f;
+            int flashing = 0;
+            foreach (List<int> t in turns)
+                for (int k = 0; k + 6 < t.Count; k++)
+                    if (t[k + 6] - t[k] <= 60) { flashing++; break; }     // seven turns: more than three pairs
+            float part = flashing / (float)turns.Length;
+            _report.AppendLine(string.Format(CultureInfo.InvariantCulture, "flicker: {0:0.0}% of the screen flashes more than three times a second (limit 25%)", part * 100f));
+            if (part > 0.10f) _report.AppendLine("PROBLEM: too much of the screen flickers");
         }
 
         /// <summary>How much there is to draw, and how long the game's own work takes per frame, over a long run at top speed.</summary>

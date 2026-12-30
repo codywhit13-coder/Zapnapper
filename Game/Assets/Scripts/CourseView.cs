@@ -114,7 +114,8 @@ namespace Runner.Game
             {
                 float flicker = 0.9f + 0.1f * Mathf.Sin(time * 7f + (float)lamp.At);
                 _effects.Glow(lamp.Light, 1.25f, lamp.Color, 0.5f * flicker);
-                _effects.Ground(lamp.Pool, 2.3f, lamp.Color, 0.26f * flicker, true);
+                _effects.Ground(lamp.Pool, 2.3f, lamp.Color, 0.30f * flicker, true);
+                _effects.Shine(lamp.Pool, 3.0f, 0.24f, lamp.Color, 0.55f * flicker);
             }
 
             for (int i = _sparks.Count - 1; i >= 0; i--)

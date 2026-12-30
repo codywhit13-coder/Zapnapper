@@ -3,7 +3,7 @@ using UnityEngine;
 namespace Runner.Game
 {
     /// <summary>
-    /// The thief: a grown-up in a turquoise hood with a long scarf. Moves by
+    /// The thief: a grown-up in a dark, rain-soaked hood with a long red scarf. Moves by
     /// blending between poses, so no animation files are needed.
     /// </summary>
     public sealed class HeroView
@@ -17,8 +17,8 @@ namespace Runner.Game
         private const int ScarfParts = 6;
         private const float ScarfPart = 0.17f;
 
-        private static readonly Color Hood = Rgb(0x36D9C6), HoodDark = Rgb(0x1E9C98), Jacket = Rgb(0x4A3A86), Trousers = Rgb(0x5B4A94),
-            Boot = Rgb(0xF2B27C), Sole = Rgb(0x6B4436), Skin = Rgb(0xF2C3A0), Coral = Rgb(0xFF6B5E), Glove = Rgb(0xFF8A78), Mask = Rgb(0x2A1B45);
+        private static readonly Color Hood = Rgb(0x3C6470), HoodDark = Rgb(0x27434D), Jacket = Rgb(0x3E444F), Trousers = Rgb(0x474B54),
+            Boot = Rgb(0x5A4030), Sole = Rgb(0x1E1916), Skin = Rgb(0xC99A7A), Coral = Rgb(0xA62A22), Glove = Rgb(0x4A3428), Mask = Rgb(0x101216);
 
         private readonly float[] _pose = new float[Joints];
         private readonly float[] _goal = new float[Joints];
@@ -29,7 +29,7 @@ namespace Runner.Game
         private readonly Transform _neck;
         private readonly Transform[] _scarf = new Transform[ScarfParts * 2];
         private readonly Vector3[] _knots = new Vector3[(ScarfParts + 1) * 2];
-        public readonly Transform Hug;          // where the bolt sits
+        public readonly Transform Hand;         // the right hand; it holds the bolt
         private readonly Transform _root;
 
         private float _stride, _time;
@@ -67,9 +67,9 @@ namespace Runner.Game
                 _fore[i] = Joint(_arm[i], "Forearm", new Vector3(0f, -0.29f, 0f));
                 shapes.Part(fore, _fore[i], Vector3.zero);
             }
-            Hug = Joint(_torso, "Hug", new Vector3(0.34f, 0.36f, -0.20f));
+            Hand = Joint(_fore[1], "Hand", new Vector3(0f, -0.30f, 0.03f));
 
-            Mesh piece = new Sculpt().Paint(Coral, 0.25f).Box(0f, 0f, 0f, 0.15f, 0.035f, ScarfPart * 1.18f).Done("scarf");
+            Mesh piece = new Sculpt().Paint(Coral, 0.06f).Box(0f, 0f, 0f, 0.15f, 0.035f, ScarfPart * 1.18f).Done("scarf");
             for (int i = 0; i < _scarf.Length; i++) _scarf[i] = shapes.Part(piece, hero.parent, Vector3.zero);
             Begin();
         }
@@ -88,13 +88,13 @@ namespace Runner.Game
         {
             var s = new Sculpt();
             s.Paint(Trousers).Loft(new[] { Sculpt.Circle(10, 0.17f, 0.13f), Sculpt.Circle(10, 0.20f, 0.15f) }, new[] { -0.10f, 0.08f }, true);
-            s.Paint(Rgb(0xE0A24E)).Loft(new[] { Sculpt.Circle(10, 0.21f, 0.16f), Sculpt.Circle(10, 0.21f, 0.16f) }, new[] { 0.05f, 0.11f }, true);
+            s.Paint(Rgb(0x6B4A2C)).Loft(new[] { Sculpt.Circle(10, 0.21f, 0.16f), Sculpt.Circle(10, 0.21f, 0.16f) }, new[] { 0.05f, 0.11f }, true);
             s.Paint(Jacket).Loft(new[] { Sculpt.Circle(10, 0.19f, 0.145f), Sculpt.Circle(10, 0.25f, 0.17f), Sculpt.Circle(10, 0.26f, 0.17f), Sculpt.Circle(10, 0.12f, 0.11f) },
                 new[] { 0.10f, 0.32f, 0.48f, 0.60f }, true);
             // Scarf round the neck.
-            s.Paint(Coral, 0.25f).Loft(new[] { Sculpt.Circle(10, 0.15f, 0.14f), Sculpt.Circle(10, 0.20f, 0.19f), Sculpt.Circle(10, 0.15f, 0.14f) }, new[] { 0.53f, 0.60f, 0.67f }, true);
+            s.Paint(Coral, 0.06f).Loft(new[] { Sculpt.Circle(10, 0.15f, 0.14f), Sculpt.Circle(10, 0.20f, 0.19f), Sculpt.Circle(10, 0.15f, 0.14f) }, new[] { 0.53f, 0.60f, 0.67f }, true);
             // A satchel for smaller thefts.
-            s.Paint(Rgb(0xC98A4B)).Box(-0.24f, 0.0f, 0.02f, 0.12f, 0.24f, 0.26f, 0.03f);
+            s.Paint(Rgb(0x5E432B)).Box(-0.24f, 0.0f, 0.02f, 0.12f, 0.24f, 0.26f, 0.03f);
             return s.Done("torso");
         }
 
@@ -108,9 +108,9 @@ namespace Runner.Game
             s.At(0f, 0f, 0f).Paint(HoodDark).Loft(new[] { Sculpt.Circle(12, 0.17f, 0.16f), Sculpt.Circle(12, 0.24f, 0.22f), Sculpt.Circle(12, 0.21f, 0.2f) }, new[] { 0.0f, 0.045f, 0.11f }, true);
             // Mask, eyes, nose and a crooked smile, for the moments you see the face.
             s.Paint(Mask).Ball(0f, 0.245f, 0.10f, 0.172f, 0.062f, 0.142f, 10);
-            s.Paint(Color.white, 0.6f).Ball(-0.07f, 0.245f, 0.205f, 0.046f, 0.046f, 0.04f, 8).Ball(0.07f, 0.245f, 0.205f, 0.046f, 0.046f, 0.04f, 8);
+            s.Paint(Color.white, 0.15f).Ball(-0.07f, 0.245f, 0.205f, 0.046f, 0.046f, 0.04f, 8).Ball(0.07f, 0.245f, 0.205f, 0.046f, 0.046f, 0.04f, 8);
             s.Paint(Mask).Ball(-0.062f, 0.243f, 0.238f, 0.022f, 0.026f, 0.014f, 6).Ball(0.078f, 0.243f, 0.238f, 0.022f, 0.026f, 0.014f, 6);
-            s.Paint(Rgb(0xE5A583)).Ball(0f, 0.185f, 0.235f, 0.034f, 0.034f, 0.04f, 7);
+            s.Paint(Rgb(0xBB8A6A)).Ball(0f, 0.185f, 0.235f, 0.034f, 0.034f, 0.04f, 7);
             s.Paint(Rgb(0x8E3B46)).Bar(-0.03f, 0.112f, 0.075f, 0.135f, 0.02f, 0.218f, 0.02f);
             return s.Done("head");
         }
@@ -121,7 +121,7 @@ namespace Runner.Game
             int first = s.Count;
             s.Paint(Hood).Loft(new[] { Sculpt.Rect(bottom / 2f, 0.022f), Sculpt.Rect(top / 2f, 0.022f) }, new[] { -length, 0.02f });
             if (collar) s.Paint(HoodDark).Box(0f, 0.02f, 0.02f, top + 0.04f, 0.07f, 0.12f, 0.02f);
-            else s.Paint(Rgb(0xF6E3B0)).Box(0f, -length + 0.03f, 0f, bottom, 0.05f, 0.055f);
+            else s.Paint(Rgb(0x8A8470)).Box(0f, -length + 0.03f, 0f, bottom, 0.05f, 0.055f);
             s.Fade(first, -length, 0f, collar ? new Color(0.9f, 0.9f, 0.95f) : new Color(0.75f, 0.76f, 0.86f));
             return s.Done("cape");
         }
@@ -139,7 +139,7 @@ namespace Runner.Game
         {
             var s = new Sculpt();
             s.Paint(Trousers).Loft(new[] { Sculpt.Circle(8, 0.085f, 0.085f), Sculpt.Circle(8, 0.10f, 0.10f) }, new[] { -0.2f, 0.02f }, true);
-            s.Paint(Boot, 0.12f).Loft(new[] { Sculpt.Circle(8, 0.09f, 0.09f), Sculpt.Circle(8, 0.115f, 0.115f), Sculpt.Circle(8, 0.13f, 0.13f) }, new[] { -0.42f, -0.24f, -0.17f }, true);
+            s.Paint(Boot).Loft(new[] { Sculpt.Circle(8, 0.09f, 0.09f), Sculpt.Circle(8, 0.115f, 0.115f), Sculpt.Circle(8, 0.13f, 0.13f) }, new[] { -0.42f, -0.24f, -0.17f }, true);
             s.Box(0f, -0.42f, 0.07f, 0.19f, 0.13f, 0.34f, 0.045f);
             s.Paint(Sole).Box(0f, -0.49f, 0.07f, 0.2f, 0.045f, 0.36f);
             return s.Done("shin");
@@ -149,7 +149,7 @@ namespace Runner.Game
         {
             var s = new Sculpt();
             s.Paint(Jacket).Loft(new[] { Sculpt.Circle(8, 0.065f, 0.065f), Sculpt.Circle(8, 0.08f, 0.08f) }, new[] { -0.2f, 0.03f }, true);
-            s.Paint(Glove, 0.12f).Loft(new[] { Sculpt.Circle(8, 0.07f, 0.07f), Sculpt.Circle(8, 0.09f, 0.09f) }, new[] { -0.24f, -0.17f }, true).Ball(0f, -0.29f, 0.01f, 0.085f, 0.09f, 0.085f, 8);
+            s.Paint(Glove).Loft(new[] { Sculpt.Circle(8, 0.07f, 0.07f), Sculpt.Circle(8, 0.09f, 0.09f) }, new[] { -0.24f, -0.17f }, true).Ball(0f, -0.29f, 0.01f, 0.085f, 0.09f, 0.085f, 8);
             return s.Done("forearm");
         }
 
@@ -179,12 +179,6 @@ namespace Runner.Game
             Apply();
         }
 
-        /// <summary>Lifts the bolt clear of the ground while sliding.</summary>
-        public void HoldBolt(Transform bolt, float slide, float air)
-        {
-            bolt.localPosition = Vector3.Lerp(Vector3.zero, new Vector3(-0.02f, 0.22f, 0.42f), slide) + new Vector3(0.05f, 0.05f, 0f) * air;
-        }
-
         /// <summary>Which foot is about to land: changes sign once per step.</summary>
         public float Step { get { return Mathf.Sin(_stride); } }
 
@@ -194,7 +188,7 @@ namespace Runner.Game
             _goal[ThighL] = thighL; _goal[KneeL] = kneeL; _goal[ThighR] = thighR; _goal[KneeR] = kneeR;
             _goal[ArmL] = armL; _goal[ElbowL] = elbowL; _goal[OutL] = outL;
             // The right arm keeps hold of the bolt.
-            _goal[ArmR] = 26f; _goal[ElbowR] = 105f; _goal[OutR] = 34f;
+            _goal[ArmR] = 30f; _goal[ElbowR] = 72f; _goal[OutR] = 52f;
             _goal[Nod] = nod; _goal[Turn] = 0f; _goal[Cape] = cape;
         }
 

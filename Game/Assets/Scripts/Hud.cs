@@ -8,9 +8,9 @@ namespace Runner.Game
     /// <summary>Everything written on the screen: score, bars, title, end card and the settings card.</summary>
     public sealed class Hud
     {
-        private static readonly Color Gold = new Color(1f, 0.84f, 0.32f), Pale = new Color(1f, 0.96f, 0.82f);
-        private static readonly Color Card = new Color(0.11f, 0.06f, 0.24f, 0.86f), Dark = new Color(0.09f, 0.04f, 0.20f, 0.72f);
-        private static readonly Color Lilac = new Color(0.80f, 0.72f, 1f);
+        private static readonly Color Gold = new Color(1f, 0.80f, 0.36f), Pale = new Color(0.92f, 0.95f, 0.98f);
+        private static readonly Color Card = new Color(0.035f, 0.05f, 0.075f, 0.86f), Dark = new Color(0.03f, 0.045f, 0.065f, 0.72f);
+        private static readonly Color Lilac = new Color(0.70f, 0.80f, 0.90f);
 
         private readonly Font _font;
         private readonly Sprite _round, _boltIcon, _cloudIcon;
@@ -27,7 +27,7 @@ namespace Runner.Game
         private int _shownScore = -1;
         private RectTransform _card;     // the card on show, or null while running
         private float _closedAt = -10f;
-        private float _popLeft, _popFor, _time, _amount;
+        private float _popLeft, _popFor, _popFits = 2f, _time, _amount;
 
         /// <summary>Called when the player changes a setting.</summary>
         public Action Changed;
@@ -82,7 +82,7 @@ namespace Runner.Game
             _score = Label(_safe, 118, 0f, 0.885f, 1f, 1f);
             Tone(_score, Color.white, Gold);
 
-            _chargeFill = Bar(_boltIcon, Gold, 0.858f, out _charge, out _chargeIcon);
+            _chargeFill = Bar(_boltIcon, new Color(0.62f, 0.86f, 1f), 0.858f, out _charge, out _chargeIcon);
             _chargeColor = _chargeFill.GetComponent<Image>();
             RectTransform cloudIcon;
             _dangerFill = Bar(_cloudIcon, new Color(1f, 0.52f, 0.62f), 0.822f, out _danger, out cloudIcon);
@@ -95,7 +95,7 @@ namespace Runner.Game
             _titleCard = Rect(_safe, "Title", Vector2.zero, Vector2.one);
             Text name = Label(_titleCard, 178, 0f, 0.82f, 1f, 0.96f);
             name.text = "";
-            Tone(name, new Color(1f, 0.97f, 0.72f), new Color(1f, 0.68f, 0.18f));
+            Tone(name, Color.white, new Color(0.45f, 0.74f, 1f));
             Heavy(name, 7f);
             name.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 4f);
             Name = name;
@@ -135,7 +135,7 @@ namespace Runner.Game
             _pauseSettings = Button(_pauseCard, "Settings", 0.3f, 0.44f, 0.7f, 0.495f);
 
             _settingsCard = Rect(_safe, "Settings", Vector2.zero, Vector2.one);
-            Panel(_settingsCard, 0.05f, 0.24f, 0.95f, 0.76f, new Color(0.13f, 0.07f, 0.28f, 0.97f));
+            Panel(_settingsCard, 0.05f, 0.24f, 0.95f, 0.76f, new Color(0.045f, 0.06f, 0.09f, 0.97f));
             Text heading = Label(_settingsCard, 84, 0.1f, 0.675f, 0.9f, 0.75f);
             heading.text = "Settings";
             Tone(heading, Color.white, Gold);
@@ -191,10 +191,10 @@ namespace Runner.Game
         {
             foreach (Outline old in text.GetComponents<Outline>()) UnityEngine.Object.Destroy(old);
             var outline = text.gameObject.AddComponent<Outline>();
-            outline.effectColor = new Color(0.12f, 0.04f, 0.26f, 0.95f);
+            outline.effectColor = new Color(0.02f, 0.035f, 0.06f, 0.95f);
             outline.effectDistance = new Vector2(by, by);
             var shadow = text.gameObject.AddComponent<Shadow>();
-            shadow.effectColor = new Color(0.10f, 0.03f, 0.22f, 0.8f);
+            shadow.effectColor = new Color(0.01f, 0.02f, 0.04f, 0.8f);
             shadow.effectDistance = new Vector2(0f, -by * 2f);
         }
 
@@ -210,7 +210,7 @@ namespace Runner.Game
 
         private RectTransform Button(Transform parent, string words, float left, float bottom, float right, float top)
         {
-            Image back = Panel(parent, left, bottom, right, top, new Color(0.42f, 0.30f, 0.72f, 0.95f));
+            Image back = Panel(parent, left, bottom, right, top, new Color(0.16f, 0.30f, 0.44f, 0.95f));
             Label(back.transform, 44, 0f, 0f, 1f, 1f).text = words;
             return back.rectTransform;
         }
@@ -245,7 +245,7 @@ namespace Runner.Game
             image.sprite = icon;
             image.color = color;
             var edge = picture.gameObject.AddComponent<Outline>();
-            edge.effectColor = new Color(0.12f, 0.04f, 0.26f, 0.95f);
+            edge.effectColor = new Color(0.02f, 0.035f, 0.06f, 0.95f);
             edge.effectDistance = new Vector2(4f, 4f);
             whole = row.gameObject;
             return fill.rectTransform;
@@ -338,7 +338,7 @@ namespace Runner.Game
             {
                 bool on = row.Get();
                 row.State.text = on ? "On" : "Off";
-                row.Back.color = on ? new Color(0.20f, 0.62f, 0.52f) : new Color(0.32f, 0.26f, 0.44f);
+                row.Back.color = on ? new Color(0.20f, 0.62f, 0.52f) : new Color(0.24f, 0.28f, 0.33f);
             }
         }
 
@@ -408,7 +408,7 @@ namespace Runner.Game
             if (_charge.activeSelf != amount >= 0f) _charge.SetActive(amount >= 0f);
             _amount = amount;
             Fill(_chargeFill, amount);
-            _chargeColor.color = Color.Lerp(new Color(1f, 0.70f, 0.20f), new Color(1f, 0.95f, 0.55f), amount);
+            _chargeColor.color = Color.Lerp(new Color(0.25f, 0.55f, 1f), new Color(0.75f, 0.93f, 1f), amount);
         }
 
         private static void Fill(RectTransform fill, float amount)
@@ -428,6 +428,7 @@ namespace Runner.Game
         public void Pop(string text, float seconds)
         {
             _pop.text = text;
+            _popFits = text.Length == 0 ? 2f : 0.97f * _pop.rectTransform.rect.width / _pop.preferredWidth;     // long words must not bounce off the screen
             _popLeft = _popFor = seconds;
             Animate(0f);
         }
@@ -451,7 +452,7 @@ namespace Runner.Game
             // Springs in, then settles.
             float age = _popFor - _popLeft;
             float size = Choices.Calm ? 1f : 1f + 0.45f * Mathf.Exp(-age * 9f) * Mathf.Cos(age * 24f);
-            _pop.rectTransform.localScale = Vector3.one * size;
+            _pop.rectTransform.localScale = Vector3.one * Mathf.Min(size, _popFits);
             if (_popLeft <= 0f) _pop.text = "";
         }
 

@@ -1,6 +1,8 @@
 using System;
 using Runner.Rules;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace Runner.Game
 {
@@ -26,6 +28,8 @@ namespace Runner.Game
         private Hud _hud;
         private Effects _effects;
         private SkyView _sky;
+        private RainView _rain;
+        private Transform _eye;
         private Sounds _sounds;
         private int _endScene;          // how much of the ending has been heard
         private Run _run;
@@ -66,11 +70,16 @@ namespace Runner.Game
             view.nearClipPlane = 0.2f;
             view.farClipPlane = 200f;
 
-            QualitySettings.antiAliasing = 4;     // smooth edges; cheap on Apple's graphics chips
+            // Smooth edges, HDR and shadows are set in Assets/Rendering/StormURP; fog, moon and Global Volume in the scene.
+            view.allowHDR = true;
+            view.GetUniversalAdditionalCameraData().renderPostProcessing = true;
+            DebugManager.instance.enableRuntimeUI = false;
 
             var shapes = new Shapes(transform);
             _effects = new Effects(transform, view);
             _sky = new SkyView(view);
+            _rain = new RainView(_effects);
+            _eye = view.transform;
             _path = new PathMap(_settings);
             _courseView = new CourseView(shapes, _path, _settings, _effects);
             _runnerView = new RunnerView(shapes, _path, _settings, view, transform, _effects);
@@ -163,6 +172,7 @@ namespace Runner.Game
             _effects.Begin(dt);
             _sky.Animate(_runnerView.CameraYaw, dt, Choices.Calm);
             _courseView.Animate(_run.PositionMm / 1000.0, Time.unscaledTime, dt);
+            _rain.Animate(_eye, dt, Choices.Calm);
         }
 
         private void Advance(float dt)
@@ -319,7 +329,7 @@ namespace Runner.Game
             _frameTime += Time.unscaledDeltaTime;
             _worstFrame = Mathf.Max(_worstFrame, Time.unscaledDeltaTime);
             if (_frameTime < 1f) return;
-            _hud.Readout("Step 4 test build    " + Mathf.RoundToInt(_frames / _frameTime) + " fps    slowest "
+            _hud.Readout("Storm test build    " + Mathf.RoundToInt(_frames / _frameTime) + " fps    slowest "
                 + Mathf.RoundToInt(_worstFrame * 1000f) + " ms    " + (_run.SpeedMmPerSec / 1000f).ToString("0.0") + " m/s");
             _frames = 0;
             _frameTime = 0f;

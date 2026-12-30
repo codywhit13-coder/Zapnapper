@@ -12,9 +12,9 @@ namespace Runner.Game
     {
         private enum Mood { Sulk, Fume, Gloat }
 
-        private static readonly Color Calm = new Color(0.86f, 0.84f, 0.98f);
-        private static readonly Color Angry = new Color(0.72f, 0.42f, 0.62f);
-        private static readonly Color Smug = new Color(1.02f, 0.99f, 1.08f);
+        private static readonly Color Calm = new Color(0.60f, 0.64f, 0.70f);
+        private static readonly Color Angry = new Color(0.50f, 0.53f, 0.60f);
+        private static readonly Color Smug = new Color(0.72f, 0.77f, 0.84f);
 
         private const float FarBack = 13f;
 
@@ -47,16 +47,16 @@ namespace Runner.Game
             };
             body.Paint(Color.white);
             for (int i = 0; i < puffs.Length; i += 6) body.Ball(puffs[i], puffs[i + 1], puffs[i + 2], puffs[i + 3] / 2f, puffs[i + 4] / 2f, puffs[i + 5] / 2f, 14);
-            body.Fade(0, -1.0f, 0.75f, new Color(0.42f, 0.36f, 0.66f));
+            body.Fade(0, -1.0f, 0.75f, new Color(0.38f, 0.42f, 0.50f));
             body.Merge(new Vector3(0f, -0.1f, 0.4f), 0.55f);
             shapes.Part(body.Done("cloud"), _cloud, Vector3.zero, _skin);
 
             _face = new GameObject("Face").transform;
             _face.SetParent(_cloud, false);
             // The face is on the side the camera sees.
-            Mesh white = new Sculpt().Paint(Color.white, 0.7f).Ball(0f, 0f, 0f, 0.25f, 0.285f, 0.15f, 14).Done("eye");
-            Mesh pupil = new Sculpt().Paint(Shapes.Ink).Ball(0f, 0f, 0f, 0.115f, 0.135f, 0.06f, 10).Paint(Color.white, 1f).Ball(-0.035f, 0.05f, -0.05f, 0.03f, 0.03f, 0.02f, 6).Done("pupil");
-            Mesh lid = new Sculpt().Paint(new Color(0.74f, 0.70f, 0.88f)).Ball(0f, 0f, 0f, 0.275f, 0.31f, 0.17f, 12).Done("lid");
+            Mesh white = new Sculpt().Paint(Color.white, 0.4f).Ball(0f, 0f, 0f, 0.25f, 0.285f, 0.15f, 14).Done("eye");
+            Mesh pupil = new Sculpt().Paint(Shapes.Ink).Ball(0f, 0f, 0f, 0.115f, 0.135f, 0.06f, 10).Paint(Color.white, 0.5f).Ball(-0.035f, 0.05f, -0.05f, 0.03f, 0.03f, 0.02f, 6).Done("pupil");
+            Mesh lid = new Sculpt().Paint(new Color(0.70f, 0.74f, 0.80f)).Ball(0f, 0f, 0f, 0.275f, 0.31f, 0.17f, 12).Done("lid");
             Mesh brow = new Sculpt().Paint(Shapes.Ink).Slab(new[] { new Vector2(-0.3f, -0.04f), new Vector2(-0.24f, 0.07f), new Vector2(0.27f, 0.09f), new Vector2(0.31f, -0.06f) }, 0f, 0.12f).Done("brow");
             shapes.Part(white, _face, new Vector3(-0.42f, 0.16f, -0.64f));
             shapes.Part(white, _face, new Vector3(0.42f, 0.16f, -0.64f));
@@ -66,14 +66,14 @@ namespace Runner.Game
             _rightLid = shapes.Part(lid, _face, Vector3.zero, _skin);
             _leftBrow = shapes.Part(brow, _face, Vector3.zero);
             _rightBrow = shapes.Part(brow, _face, Vector3.zero);
-            _mouth = shapes.Part(new Sculpt().Paint(Shapes.Ink).Ball(0f, 0f, 0f, 0.5f, 0.5f, 0.5f, 16).Done("mouth"), _face, Vector3.zero);
+            _mouth = shapes.Part(new Sculpt().Paint(new Color(0.07f, 0.17f, 0.34f), 0.45f).Ball(0f, 0f, 0f, 0.5f, 0.5f, 0.5f, 16).Done("mouth"), _face, Vector3.zero);
             _tongue = shapes.Part(new Sculpt().Paint(new Color(0.90f, 0.42f, 0.55f)).Ball(0f, 0f, 0f, 0.5f, 0.5f, 0.5f, 12).Done("tongue"), _face, Vector3.zero);
             // Overlaps the top of the mouth, which turns an "oh" into a grin. It shows a row of teeth.
-            _lip = shapes.Part(new Sculpt().Paint(Color.white, 0.5f).Box(0f, 0f, 0f, 0.78f, 0.14f, 0.1f, 0.04f).Done("teeth"), _face, Vector3.zero);
+            _lip = shapes.Part(new Sculpt().Paint(Color.white, 0.2f).Box(0f, 0f, 0f, 0.78f, 0.14f, 0.1f, 0.04f).Done("teeth"), _face, Vector3.zero);
 
             var hand = new Sculpt();
             hand.Paint(Color.white).Ball(0f, 0f, 0f, 0.27f, 0.25f, 0.25f, 12).Ball(-0.17f, 0.2f, -0.06f, 0.12f, 0.14f, 0.12f, 8).Ball(0.02f, 0.25f, -0.06f, 0.12f, 0.15f, 0.12f, 8).Ball(0.2f, 0.17f, -0.06f, 0.12f, 0.13f, 0.12f, 8);
-            hand.Fade(0, -0.25f, 0.3f, new Color(0.62f, 0.56f, 0.8f));
+            hand.Fade(0, -0.25f, 0.3f, new Color(0.58f, 0.62f, 0.70f));
             Mesh grabber = hand.Done("hand");
             _leftHand = shapes.Part(grabber, _cloud, Vector3.zero, _skin);
             _rightHand = shapes.Part(grabber, _cloud, Vector3.zero, _skin);
@@ -174,12 +174,12 @@ namespace Runner.Game
 
             // Heavy lids when sulking or smug.
             float heavy = Mathf.Max(0.55f * sulk, 0.42f * _smug);
-            _leftLid.gameObject.SetActive(heavy > 0.05f);
-            _rightLid.gameObject.SetActive(heavy > 0.05f);
+            _leftLid.gameObject.SetActive(heavy > 0.16f);
+            _rightLid.gameObject.SetActive(heavy > 0.16f);
             _leftLid.localPosition = new Vector3(-0.42f, 0.16f + Mathf.Lerp(0.5f, 0.24f, heavy / 0.55f), -0.71f);
             _rightLid.localPosition = new Vector3(0.42f, 0.16f + Mathf.Lerp(0.5f, 0.24f, heavy / 0.55f), -0.71f);
 
-            _leftLid.localScale = _rightLid.localScale = Vector3.one * Mathf.Clamp01(heavy * 2.6f);
+            _leftLid.localScale = _rightLid.localScale = Vector3.one * Mathf.Clamp01((heavy - 0.16f) * 4f);
 
             // Grabby hands when angry, folded away when sulking, one holding the bolt when it wins.
             float grab = Mathf.Sin(_sway * 8f) * 0.18f * _anger;
@@ -204,12 +204,15 @@ namespace Runner.Game
             Vector3 right = _cloud.localRotation * Vector3.right;
             if (mood == Mood.Fume)
             {
+                // Lightning brewing inside it: a slow swell, never a flash.
+                float swell = 0.5f + 0.5f * Mathf.Sin(_sway * 2.6f);
+                _effects.Glow(c + Vector3.down * 0.5f, 2.1f, Shapes.Bolt, 0.10f + 0.12f * swell);
                 _steam -= dt;
                 if (_steam <= 0f)
                 {
                     _steam = 0.11f;
                     float side = _effects.Random(0f, 1f) < 0.5f ? -1f : 1f;
-                    _effects.Throw(c + right * (side * 1.9f) + Vector3.up * 0.9f, right * (side * 1.6f) + Vector3.up * 1.6f, 0.6f, 0.28f, new Color(0.45f, 0.40f, 0.52f, 0.5f), 0f, 0.9f);
+                    _effects.Throw(c + right * (side * 1.9f) + Vector3.up * 0.9f, right * (side * 1.6f) + Vector3.up * 1.6f, 0.6f, 0.28f, new Color(0.17f, 0.19f, 0.23f, 0.45f), 0f, 0.9f);
                 }
                 _crackle -= dt;
                 if (_crackle <= 0f && !Choices.Calm)
@@ -219,7 +222,7 @@ namespace Runner.Game
                     for (int i = 0; i < 3; i++)
                     {
                         Vector3 to = at + new Vector3(_effects.Random(-0.35f, 0.35f), -0.32f, _effects.Random(-0.2f, 0.2f));
-                        _effects.Streak(at, to, 0.06f, new Color(0.9f, 0.8f, 0.5f, 0f));
+                        _effects.Streak(at, to, 0.05f, new Color(1.2f, 2.2f, 4f, 0f));
                         at = to;
                     }
                 }
@@ -230,7 +233,7 @@ namespace Runner.Game
                 if (_drip <= 0f)
                 {
                     _drip = 0.07f;
-                    _effects.Throw(c + right * _effects.Random(-1.6f, 1.6f) + Vector3.down * 0.9f, Vector3.down * 5f, 0.35f, 0.035f, new Color(0.35f, 0.45f, 0.7f, 0f), 9f, 0f, true);
+                    _effects.Throw(c + right * _effects.Random(-1.6f, 1.6f) + Vector3.down * 0.9f, Vector3.down * 5f, 0.35f, 0.035f, new Color(0.4f, 0.5f, 0.62f, 0f), 9f, 0f, true);
                 }
             }
         }

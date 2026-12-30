@@ -12,19 +12,22 @@ namespace Runner.Game
         private float _flash;
         private Vector3 _flashAt = Vector3.forward;
 
+        /// <summary>Off draws the world flat, for comparing.</summary>
+        public static bool Curved = true;
+        private const float CurveStrength = 0.0013f, CurveFrom = 14f;
+
+        private readonly Light _moon;
+
         public SkyView(Camera camera)
         {
-            Shader.SetGlobalColor("_RunnerZenith", Shapes.Zenith);
-            Shader.SetGlobalColor("_RunnerMid", Shapes.Sky);
-            Shader.SetGlobalColor("_RunnerHorizon", Shapes.Horizon);
-            Shader.SetGlobalColor("_RunnerDeep", Shapes.Deep);
-            Shader.SetGlobalVector("_RunnerHaze", new Vector4(62f, 145f, 0f, 0f));
-            var material = new Material(Resources.Load<Shader>("StormSky"));
-            material.SetTexture("_Clouds", CloudTexture());
-            RenderSettings.skybox = material;
-            RenderSettings.fog = false;
+            Shader.SetGlobalColor("_StormZenith", Shapes.Zenith.linear);
+            Shader.SetGlobalColor("_StormMid", Shapes.Sky.linear);
+            Shader.SetGlobalVector("_StormCurve", new Vector4(Curved ? CurveStrength : 0f, CurveFrom, 0f, 0f));
+            Shader.SetGlobalTexture("_StormNoise", CloudTexture());
+            RenderSettings.skybox = new Material(Resources.Load<Shader>("StormSky"));
             camera.clearFlags = CameraClearFlags.Skybox;
-            Light(0f);
+            _moon = RenderSettings.sun;
+            Shine(0f);
         }
 
         /// <summary>Soft noise that repeats without a seam.</summary>
@@ -54,30 +57,36 @@ namespace Runner.Game
                     }
                 }
             }
+            // Red is the noise; green and blue are how steeply it rises, which the shaders use as bumps in the water.
             var pixels = new Color32[Size * Size];
-            for (int i = 0; i < pixels.Length; i++)
-            {
-                byte v = (byte)Mathf.Clamp(values[i] / 1.06f * 255f, 0f, 255f);
-                pixels[i] = new Color32(v, v, v, 255);
-            }
-            var texture = new Texture2D(Size, Size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear };
+            for (int y = 0; y < Size; y++)
+                for (int x = 0; x < Size; x++)
+                {
+                    int row = y * Size;
+                    float dx = values[row + (x + 1) % Size] - values[row + (x + Size - 1) % Size];
+                    float dy = values[(y + 1) % Size * Size + x] - values[(y + Size - 1) % Size * Size + x];
+                    pixels[row + x] = new Color(values[row + x] / 1.06f, 0.5f + dx * 5f, 0.5f + dy * 5f, 1f);
+                }
+            var texture = new Texture2D(Size, Size, TextureFormat.RGBA32, true, true) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear };
             texture.SetPixels32(pixels);
             texture.Apply(true, true);
             return texture;
         }
 
-        /// <summary>The light comes over the camera's left shoulder, whichever way the path turns.</summary>
-        private static void Light(float yaw)
+        /// <summary>
+        /// Cold light from ahead and to one side, whichever way the path turns: it draws
+        /// bright edges round everything and long reflections on the wet stone.
+        /// </summary>
+        private void Shine(float yaw)
         {
-            Vector3 light = Quaternion.Euler(0f, yaw, 0f) * new Vector3(-0.5f, 0.78f, -0.38f);
-            Shader.SetGlobalVector("_RunnerLight", light.normalized);
+            if (_moon != null) _moon.transform.rotation = Quaternion.Euler(42f, yaw + 180f + 38f, 0f);
         }
 
         public void Animate(float cameraYaw, float dt, bool calm)
         {
-            Light(cameraYaw);
+            Shine(cameraYaw);
             _time += dt;
-            Shader.SetGlobalFloat("_RunnerDrift", _time * 0.004f);
+            Shader.SetGlobalFloat("_StormDrift", _time * 0.004f);
 
             // One slow, soft glow behind the clouds every so often. Never a flash of the whole screen.
             _nextFlash -= dt;
@@ -88,8 +97,8 @@ namespace Runner.Game
                 _flashAt = Quaternion.Euler(-9f, cameraYaw + Mathf.Lerp(-28f, 28f, Mathf.PerlinNoise(_time * 3f, 0.1f)), 0f) * Vector3.forward;
             }
             _flash = Mathf.MoveTowards(_flash, 0f, dt / 0.9f);
-            float shown = Mathf.Sin(_flash * Mathf.PI) * 0.7f;
-            Shader.SetGlobalVector("_RunnerFlash", new Vector4(_flashAt.x, _flashAt.y, _flashAt.z, shown));
+            float shown = Mathf.Sin(_flash * Mathf.PI) * 0.32f;
+            Shader.SetGlobalVector("_StormFlash", new Vector4(_flashAt.x, _flashAt.y, _flashAt.z, shown));
         }
     }
 }

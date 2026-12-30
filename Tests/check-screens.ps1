@@ -1,10 +1,13 @@
 # Plays set moments of the game in several screen shapes and saves pictures of each.
 # Small game windows open and close by themselves. Needs Unity; takes about half a minute.
 # Pictures and a report for each shape go to Tests\build\screens.
-param([switch]$SkipBuild)
+# -Only iphone-17 checks a single shape, for a quick look.
+param([switch]$SkipBuild, [string]$Only)
 $root = Split-Path $PSScriptRoot
 $out = Join-Path $PSScriptRoot 'build\screens'
 $game = Join-Path $root 'Game\Builds\Windows\Game.exe'
+# Windows blocks the unsigned files that Unity's Burst compiler makes, so PC builds do without it. iPhone builds use it.
+$env:UNITY_BURST_DISABLE_COMPILATION = '1'
 if (-not $SkipBuild) {
     $version = ((Get-Content (Join-Path $root 'Game\ProjectSettings\ProjectVersion.txt'))[0] -split ' ')[1]
     $unity = "C:\Program Files\Unity\Hub\Editor\$version\Editor\Unity.exe"
@@ -24,6 +27,8 @@ $shapes = @(
     @('ipad-square',     800, 800, 20, 0),
     @('ipad-wide',      1100, 800, 20, 0)
 )
+if ($Only) { $shapes = @($shapes | Where-Object { $_[0] -eq $Only }) }
+if ($shapes.Count -eq 1 -or $Only) { $shapes = @(,@($shapes | ForEach-Object { $_ })) }
 $failed = $false
 for ($first = 0; $first -lt $shapes.Count; $first += 4) {
     $batch = $shapes[$first..([Math]::Min($first + 3, $shapes.Count - 1))]
