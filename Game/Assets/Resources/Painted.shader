@@ -121,6 +121,26 @@ Shader "Runner/Painted"
                 {
                     shade = 0.80 + 0.40 * grain.r; shine = -0.15;
                 }
+                else if (kind == 7)     // painted planks lying flat, the paint chipped down to the wood
+                {
+                    float q = uv.y / 0.20; half edge = min(frac(q), 1 - frac(q)) * 0.20;
+                    half each = Hash(float2(floor(q), 4.1));
+                    half chip = smoothstep(0.60, 0.65, grain.r + (each - 0.5) * 0.10 - saturate(0.03 - edge) * -2.4);
+                    paint = lerp(paint * (0.80 + 0.35 * each), half3(0.085, 0.068, 0.052) * (0.6 + grain.g), chip * 0.85);
+                    shade = (1 - 0.75 * (1 - smoothstep(0.004, 0.016, edge))) * (0.72 + 0.56 * grain.b);
+                    shine = 0.12 - 0.25 * chip;
+                }
+                else if (kind == 8)     // heavy soaked cloth
+                {
+                    half weave = 0.93 + 0.07 * sin(uv.x * 420) * sin(uv.y * 420) * near;
+                    shade = (0.62 + 0.75 * grain.r) * weave; shine = -0.10 + 0.2 * grain.r;
+                    paint = lerp(paint, paint * half3(0.62, 0.66, 0.70), smoothstep(0.50, 0.66, grain.g) * 0.6);
+                }
+                else if (kind == 9)     // rusted iron
+                {
+                    half rust = smoothstep(0.42, 0.60, grain.r);
+                    paint = lerp(paint, half3(0.16, 0.055, 0.02), rust * 0.75); shine = 0.22 - 0.5 * rust;
+                }
                 half amount = kind >= 4 ? 1 : near;
                 paint *= lerp(1, shade, amount);
                 smooth += shine * amount;
@@ -142,7 +162,7 @@ Shader "Runner/Painted"
                 float2 wall = float2(i.flat.x + i.flat.z, i.flat.y * 0.13);
                 int kind = (int)(i.uv.z + 0.5);
                 float2 grainAt = kind == 0 ? lerp(wall * 0.55 + float2(0, _Time.y * 0.05), ground * 0.21, up)
-                    : kind == 2 ? i.uv.xy * float2(1.7, 0.16) : kind == 5 ? i.uv.xy * float2(0.07, 0.24) : i.uv.xy * float2(0.38, 0.20);
+                    : kind == 2 ? i.uv.xy * float2(1.7, 0.16) : kind == 7 ? i.uv.xy * float2(0.30, 0.95) : kind == 5 ? i.uv.xy * float2(0.07, 0.24) : i.uv.xy * float2(0.38, 0.20);
                 half4 fine = SAMPLE_TEXTURE2D(_StormNoise, sampler_StormNoise, grainAt);
                 half broad = SAMPLE_TEXTURE2D(_StormNoise, sampler_StormNoise, ground * 0.045).r;
                 puddle = smoothstep(0.49, 0.60, broad * 0.7 + fine.r * 0.3) * up;

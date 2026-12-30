@@ -95,9 +95,8 @@ namespace Runner.Game
             _titleCard = Rect(_safe, "Title", Vector2.zero, Vector2.one);
             Text name = Label(_titleCard, 178, 0f, 0.82f, 1f, 0.96f);
             name.text = "";
-            Tone(name, Color.white, new Color(0.45f, 0.74f, 1f));
-            Heavy(name, 7f);
-            name.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 4f);
+            Tone(name, new Color(0.97f, 0.99f, 1f), new Color(0.42f, 0.62f, 0.86f));
+            Heavy(name, 4f);
             Name = name;
             Text line = Label(_titleCard, 46, 0.05f, 0.775f, 0.95f, 0.825f);
             line.text = "You stole its lightning. Run!";

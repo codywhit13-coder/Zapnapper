@@ -69,6 +69,8 @@ namespace Runner.Game
             FitHud();
             for (int i = 0; i < 90; i++) Advance(Tick);
             yield return Picture("01-title");
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-tune") >= 0) { Tune(); File.WriteAllText(Path.Combine(_folder, "tune.txt"), _report.ToString()); Application.Quit(); yield break; }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-motion") >= 0) { Motion(); File.WriteAllText(Path.Combine(_folder, "motion.txt"), _report.ToString()); Application.Quit(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-models") >= 0) { yield return CloseUps(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-film") >= 0) { yield return Film(); yield break; }
 
@@ -148,6 +150,83 @@ namespace Runner.Game
             Application.Quit();
         }
 
+        /// <summary>
+        /// With -tune: how far simulated players get with other settings. Each file tune-*.txt in the folder holds
+        /// lines that replace those in Settings.txt. A player's swipes are early or late by up to so many steps.
+        /// </summary>
+        private void Tune()
+        {
+            string text = Resources.Load<TextAsset>("Settings").text;
+            foreach (string file in Directory.GetFiles(_folder, "tune-*.txt"))
+            {
+                string mine = text;
+                foreach (string line in File.ReadAllLines(file))
+                    if (line.Contains("=")) mine = System.Text.RegularExpressions.Regex.Replace(mine, "(?m)^" + line.Split('=')[0].Trim() + @"\s*=.*$", line.Trim());
+                var settings = new Settings(mine);
+                _report.Append(Path.GetFileNameWithoutExtension(file).PadRight(16));
+                foreach (int sloppy in new[] { 0, 6, 9, 12 })
+                {
+                    var far = new List<int>(); var seconds = new List<int>();
+                    int moves = 0, steps = 0;
+                    for (ulong seed = 1; seed <= 40; seed++)
+                    {
+                        var run = new Run(seed, settings);
+                        var pilot = new Pilot(run, settings, sloppy, seed);
+                        while (run.End == RunEnd.None && run.StepNumber < 60 * 240) { pilot.Think(); run.Step(); }
+                        far.Add(run.Metres); seconds.Add(run.StepNumber / 60);
+                        moves += run.Swipes.Count; steps += run.StepNumber;
+                    }
+                    far.Sort(); seconds.Sort();
+                    _report.Append(string.Format("  off by {0}: {1} m, {2} s, {3} swipes/min;", sloppy, far[20], seconds[20], moves * 3600L / steps));
+                }
+                _report.AppendLine();
+            }
+        }
+
+        /// <summary>
+        /// How jerky the drawn movement is: the biggest changes of speed from one frame to the next, and how far
+        /// the thief is ever drawn from where the rules say. Smaller is smoother.
+        /// </summary>
+        private void Motion()
+        {
+            var scene = new Scene { Seed = 7 };
+            Play(scene);
+            Transform body = transform.Find("Hero/Body"), hips = transform.Find("Hero/Body/Hips"), eye = _view.transform;
+            Transform[] joints = hips.GetComponentsInChildren<Transform>();
+            var turns = new Quaternion[joints.Length];
+            var spins = new Vector3[joints.Length];
+            Vector3 side = Vector3.zero;        // x = place, y = speed
+            float jolt = 0f, off = 0f, limb = 0f, limbs = 0f, look = 0f, lookSpeed = 0f, yaw = 0f;
+            var limbList = new List<float>();
+            for (int i = 0; i < 4200 && _run.End == RunEnd.None; i++)
+            {
+                MoveOn(scene);
+                Row next = _run.Course[_run.NextRowIndex];
+                bool bend = next.Kind == RowKind.Corner && _run.PositionMm > next.StartMm - 1500;
+                float at = _runnerView.DrawnSide, speed = (at - side.x) * 60f;
+                if (i > 5 && !bend) { jolt = Mathf.Max(jolt, Mathf.Abs(speed - side.y)); off = Mathf.Max(off, Mathf.Abs(at - _run.SideMm / 1000f)); }
+                side = new Vector3(at, speed);
+                float turned = Mathf.DeltaAngle(yaw, eye.eulerAngles.y) * 60f;
+                if (i > 5) look = Mathf.Max(look, Mathf.Abs(turned - lookSpeed));
+                yaw = eye.eulerAngles.y; lookSpeed = turned;
+                float worst = 0f;
+                for (int j = 0; j < joints.Length; j++)
+                {
+                    Quaternion change = joints[j].localRotation * Quaternion.Inverse(turns[j]);
+                    float angle; Vector3 axis;
+                    change.ToAngleAxis(out angle, out axis);
+                    if (angle > 180f) angle -= 360f;
+                    Vector3 spin = float.IsInfinity(axis.x) ? Vector3.zero : axis * (angle * 60f);
+                    if (i > 5) worst = Mathf.Max(worst, (spin - spins[j]).magnitude);
+                    turns[j] = joints[j].localRotation; spins[j] = spin;
+                }
+                limb = Mathf.Max(limb, worst); limbs += worst; limbList.Add(worst);
+            }
+            limbList.Sort();
+            _report.AppendLine(string.Format(CultureInfo.InvariantCulture, "motion over {0} frames: sideways jolt {1:0.0} m/s, drawn at most {2:0.00} m from the rules; limb jolt worst {3:0}, usual {4:0}, one in a hundred {5:0} degrees/s; camera turn jolt {6:0} degrees/s",
+                limbList.Count, jolt, off, limb, limbs / limbList.Count, limbList[limbList.Count * 99 / 100], look));
+        }
+
         /// <summary>With -models: the thief from all sides, the cloud in each mood, and houses from near by.</summary>
         private IEnumerator CloseUps()
         {
@@ -159,6 +238,16 @@ namespace Runner.Game
             var scene = new Scene { Seed = 11 };
             Play(scene);
             for (int i = 0; i < 130; i++) MoveOn(scene);
+            // A whole stride and a jump, seen from the side.
+            for (int k = 0; k < 18; k++)
+            {
+                if (k == 8) for (int i = 0; i < 20000 && !(_run.InAir && _run.HeightMm > 300 && !_run.Gliding); i++) MoveOn(scene);
+                eye.position = hero.position + hero.rotation * new Vector3(4.2f, 0f, 0.2f) + Vector3.up * (1.2f - hero.position.y * 0.6f);
+                eye.rotation = hero.rotation * Quaternion.Euler(2f, -90f, 0f);
+                _view.fieldOfView = 42f;
+                yield return Picture("s-" + k.ToString("00"));
+                for (int i = 0; i < (k < 8 ? 3 : 5); i++) MoveOn(scene);
+            }
             foreach (int turn in new[] { 0, 50, 130, 180, 270 })
             {
                 for (int i = 0; i < 7; i++) MoveOn(scene);
@@ -187,6 +276,18 @@ namespace Runner.Game
             eye.position = cloud.position + cloud.rotation * new Vector3(0f, 0f, -5.4f);
             eye.LookAt(cloud.position);
             yield return Picture("m-cloud-smug");
+            foreach (string kind in new[] { "barrier", "laundry", "shed", "spark", "bush", "flag", "sign", "path" })
+                foreach (MeshFilter f in GetComponentsInChildren<MeshFilter>())
+                {
+                    if (f.sharedMesh == null || f.sharedMesh.name != kind) continue;
+                    float far = kind == "sign" ? 8f : kind == "path" ? 6.5f : kind == "spark" || kind == "bush" ? 1.8f : 4.6f;
+                    Vector3 middle = f.transform.position + Vector3.up * (kind == "spark" ? 0f : kind == "bush" ? 0.3f : kind == "barrier" ? 0.5f : kind == "path" ? 0f : kind == "sign" ? 2.2f : 1.4f);
+                    eye.position = middle + f.transform.rotation * new Vector3(kind == "path" ? -1.4f : -0.45f, 0.38f, -1f).normalized * far;
+                    eye.LookAt(middle);
+                    _view.fieldOfView = 50f;
+                    yield return Picture("h-" + kind);
+                    break;
+                }
             foreach (string kind in new[] { "village", "cliff", "mill", "trees" })
                 foreach (MeshFilter f in GetComponentsInChildren<MeshFilter>())
                 {
