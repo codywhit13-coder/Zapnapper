@@ -71,8 +71,14 @@ namespace Runner.Game
             _width = _lane * 3f;
         }
 
-        public void Begin(Course course, ulong seed)
+        /// <summary>On while the title is shown. A spark near its camera would fill the screen, so they wait, then grow.</summary>
+        public bool Posing;
+        private float _awake = 1f;
+
+        public void Begin(Course course, ulong seed, bool title)
         {
+            Posing = title;
+            _awake = title ? 0f : 1f;
             while (_pieces.Count > 0) _shapes.Return(_pieces.Dequeue().Box);
             _lamps.Clear();
             _sparks.Clear();
@@ -118,6 +124,7 @@ namespace Runner.Game
                 _effects.Shine(lamp.Pool, 3.0f, 0.24f, lamp.Color, 0.55f * flicker);
             }
 
+            _awake = Posing ? 0f : Mathf.MoveTowards(_awake, 1f, dt / 0.5f);
             for (int i = _sparks.Count - 1; i >= 0; i--)
             {
                 SparkBox s = _sparks[i];
@@ -132,7 +139,8 @@ namespace Runner.Game
                     Vector3 at = s.Box.localPosition;
                     at.y = 0.95f + 0.1f * Mathf.Sin(phase);
                     s.Box.localPosition = at;
-                    _effects.Glow(at, 0.62f, Shapes.Spark, 0.55f);
+                    s.Box.localScale = Vector3.one * _awake;
+                    if (_awake > 0f) _effects.Glow(at, 0.62f * _awake, Shapes.Spark, 0.55f);
                 }
             }
 

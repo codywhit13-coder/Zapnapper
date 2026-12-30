@@ -44,6 +44,7 @@ public static class RulesTests
         Test("Each ring is worth 25 m and never changes your speed", RingScores);
         Test("The course gets harder, then stays steady", GetsHarder);
         Test("Edited replays are refused or score differently", EditedReplays);
+        Test("Weeks change on Monday 00:00 UTC and each has its own fixed course", Weeks);
         Test("Broken settings files are refused with a clear message", BadSettings);
     }
 
@@ -53,6 +54,7 @@ public static class RulesTests
         Test("Course: clear warning time, always a passable lane, never crosses itself", CourseIsFair);
         Test("Every glide lands safely, wherever it starts, even with no swipes after", SafeLandings);
         Test("Simulated player gets 20,000 m on 300 courses with no stumbles", SafeRoute);
+        Test("Every weekly course for ten years: 20,000 m with no stumbles", WeeklyRoutes);
         Test("A slower, human-like player also survives 20,000 m", HumanLike);
         Test("Replays give the same score, step for step", Replays);
     }
@@ -583,6 +585,44 @@ public static class RulesTests
                 afterCorner = row.Kind == RowKind.Corner;
                 previousEnd = row.EndMm;
             }
+        }
+    }
+
+    private const long Jan2027 = 1798761600000L;    // Friday 1 January 2027, 00:00 UTC
+
+    private static void Weeks()
+    {
+        const long day = 24L * 60 * 60 * 1000;
+        long week = Weekly.WeekAt(Jan2027), monday = Jan2027 - 4 * day;
+        Check(week == 2973, "1 January 2027 is in week " + week);
+        Check(Weekly.StartsAt(week) == monday, "the week does not start on Monday 28 December 2026");
+        for (int hour = 0; hour < 7 * 24; hour++) Check(Weekly.WeekAt(monday + hour * day / 24) == week, "the week changed after " + hour + " hours");
+        Check(Weekly.WeekAt(monday - 1) == week - 1, "the week starts too early");
+        Check(Weekly.WeekAt(monday + 7 * day - 1) == week && Weekly.WeekAt(monday + 7 * day) == week + 1, "the week ends at the wrong time");
+        // A phone whose clock is far off must still get a course.
+        Check(Weekly.WeekAt(4 * day) == 0 && Weekly.WeekAt(4 * day - 1) == -1 && Weekly.WeekAt(-3 * day) == -1 && Weekly.WeekAt(-3 * day - 1) == -2, "weeks before 1970 are wrong");
+
+        var seen = new HashSet<ulong>();
+        for (long w = -100; w < 10000; w++) Check(seen.Add(Weekly.Seed(w)), "week " + w + " repeats a course");
+        // Fixed for good: phones and the server must agree for ever.
+        Check(Weekly.Seed(2973) == 0x4FC22B8D5D6FF326UL, "the course of week 2973 changed: 0x" + Weekly.Seed(2973).ToString("X16"));
+    }
+
+    /// <summary>The brief: a simulated player proves each weekly course has a safe route for at least 20,000 m.</summary>
+    private static void WeeklyRoutes()
+    {
+        long first = Weekly.WeekAt(Jan2027);
+        for (int i = 0; i < 522; i++)
+        {
+            if (!Mine((ulong)i)) continue;
+            var run = new Run(Weekly.Seed(first + i), S);
+            bool stumbled = false;
+            PlayUntil(run, new Pilot(run, S, 0, 0), delegate
+            {
+                stumbled |= (run.Events & StepEvents.Stumbled) != 0;
+                return run.Metres >= 20000;
+            });
+            Check(!stumbled, "stumbled on the course of week " + (first + i));
         }
     }
 

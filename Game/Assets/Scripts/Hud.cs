@@ -17,11 +17,11 @@ namespace Runner.Game
         private readonly RectTransform _safe;
         private readonly Text _score, _pop, _readout;
         private readonly RectTransform _titleCard, _endCard, _pauseCard, _settingsCard;
-        private readonly Text _titleTap, _endTitle, _endScore, _endWords, _endBest, _endTap;
+        private readonly Text _titleTap, _endTitle, _endScore, _endWords, _endBest, _endTap, _week, _endSwitchWords;
         private readonly GameObject _charge, _danger;
         private readonly RectTransform _chargeFill, _chargeIcon, _dangerFill;
         private readonly Image _chargeColor;
-        private readonly RectTransform _titleSettings, _endSettings, _pauseSettings;
+        private readonly RectTransform _titleSettings, _endSettings, _pauseSettings, _titleSwitch, _endSwitch;
         private readonly List<Row> _rows = new List<Row>();
         private Rect _lastSafeArea;
         private int _shownScore = -1;
@@ -31,6 +31,9 @@ namespace Runner.Game
 
         /// <summary>Called when the player changes a setting.</summary>
         public Action Changed;
+
+        /// <summary>Called when the player taps the button for the other kind of run.</summary>
+        public Action Switched;
 
         private struct Row
         {
@@ -102,14 +105,21 @@ namespace Runner.Game
             line.text = "You stole its lightning. Run!";
             line.color = Pale;
             Heavy(line, 3f);
-            Panel(_titleCard, 0.05f, 0.115f, 0.95f, 0.285f, Card);
-            Text help = Label(_titleCard, 47, 0.06f, 0.12f, 0.94f, 0.28f);
+            Panel(_titleCard, 0.05f, 0.112f, 0.95f, 0.332f, Card);
+            Text course = Label(_titleCard, 56, 0.06f, 0.285f, 0.94f, 0.328f);
+            course.text = "This week's course";
+            Tone(course, Color.white, Steel);
+            _week = Label(_titleCard, 43, 0.06f, 0.25f, 0.94f, 0.286f);
+            _week.color = Gold;
+            Text help = Label(_titleCard, 43, 0.06f, 0.116f, 0.94f, 0.248f);
             help.text = "Swipe left or right to dodge and turn.\nSwipe up to jump, down to slide.\nFill the bolt, then jump to glide!";
             help.lineSpacing = 1.12f;
-            _titleTap = Label(_titleCard, 74, 0f, 0.29f, 1f, 0.36f);
+            _titleTap = Label(_titleCard, 74, 0f, 0.336f, 1f, 0.4f);
             _titleTap.text = "Tap to run";
             Tone(_titleTap, Color.white, Steel);
-            _titleSettings = Button(_titleCard, "Settings", 0.3f, 0.04f, 0.7f, 0.098f);
+            Text words;
+            _titleSwitch = Button(_titleCard, "Practice", 0.05f, 0.04f, 0.49f, 0.098f, out words);
+            _titleSettings = Button(_titleCard, "Settings", 0.51f, 0.04f, 0.95f, 0.098f, out words);
 
             _endCard = Rect(_safe, "End", Vector2.zero, Vector2.one);
             Panel(_endCard, 0.05f, 0.045f, 0.95f, 0.475f, Card);
@@ -123,7 +133,8 @@ namespace Runner.Game
             _endTap = Label(_endCard, 64, 0.08f, 0.115f, 0.92f, 0.182f);
             _endTap.text = "Tap to run again";
             Tone(_endTap, Color.white, Steel);
-            _endSettings = Button(_endCard, "Settings", 0.32f, 0.058f, 0.68f, 0.108f);
+            _endSwitch = Button(_endCard, "Practice", 0.09f, 0.058f, 0.49f, 0.108f, out _endSwitchWords);
+            _endSettings = Button(_endCard, "Settings", 0.51f, 0.058f, 0.91f, 0.108f, out words);
 
             _pauseCard = Rect(_safe, "Pause", Vector2.zero, Vector2.one);
             Panel(_pauseCard, 0.1f, 0.42f, 0.9f, 0.68f, Card);
@@ -131,7 +142,7 @@ namespace Runner.Game
             paused.text = "Paused";
             Tone(paused, Color.white, Steel);
             Label(_pauseCard, 56, 0.1f, 0.51f, 0.9f, 0.58f).text = "Tap to carry on";
-            _pauseSettings = Button(_pauseCard, "Settings", 0.3f, 0.44f, 0.7f, 0.495f);
+            _pauseSettings = Button(_pauseCard, "Settings", 0.3f, 0.44f, 0.7f, 0.495f, out words);
 
             _settingsCard = Rect(_safe, "Settings", Vector2.zero, Vector2.one);
             Panel(_settingsCard, 0.05f, 0.24f, 0.95f, 0.76f, new Color(0.045f, 0.06f, 0.09f, 0.97f));
@@ -142,7 +153,7 @@ namespace Runner.Game
             Choice("Sounds", 0.535f, () => Choices.Sound, v => Choices.Sound = v);
             Choice("Vibration", 0.465f, () => Choices.Vibration, v => Choices.Vibration = v);
             Choice("Reduced motion", 0.395f, () => Choices.Calm, v => Choices.Calm = v);
-            Button(_settingsCard, "Close", 0.3f, 0.27f, 0.7f, 0.335f);
+            Button(_settingsCard, "Close", 0.3f, 0.27f, 0.7f, 0.335f, out words);
 
             _readout = Label(_safe, 32, 0f, 0f, 1f, 0.03f);
             _readout.color = new Color(1f, 1f, 1f, 0.55f);
@@ -207,10 +218,11 @@ namespace Runner.Game
             return image;
         }
 
-        private RectTransform Button(Transform parent, string words, float left, float bottom, float right, float top)
+        private RectTransform Button(Transform parent, string words, float left, float bottom, float right, float top, out Text label)
         {
             Image back = Panel(parent, left, bottom, right, top, new Color(0.16f, 0.30f, 0.44f, 0.95f));
-            Label(back.transform, 44, 0f, 0f, 1f, 1f).text = words;
+            label = Label(back.transform, 44, 0f, 0f, 1f, 1f);
+            label.text = words;
             return back.rectTransform;
         }
 
@@ -308,14 +320,21 @@ namespace Runner.Game
             Charge(-1f);
         }
 
+        /// <summary>The title's line about this week: the best run so far (0 = none) and how long the course stays.</summary>
+        public void Week(int best, string left)
+        {
+            _week.text = (best > 0 ? "Best " + best + " m.  " : "") + "New course in " + left;
+        }
+
         public void ShowRun() { Show(null); }
 
         public void ShowPause() { Show(_pauseCard); }
 
-        public void ShowEnd(int score, string reason, string taunt, string best, bool record)
+        public void ShowEnd(int score, string reason, string taunt, string best, bool record, string other)
         {
             Show(_endCard);
             _endTitle.text = reason;
+            _endSwitchWords.text = other;
             _endScore.text = score + " m";
             _endWords.text = taunt;
             _endBest.text = best;
@@ -356,6 +375,7 @@ namespace Runner.Game
             }
             // The second half of a double tap on Close must not start a run.
             if (Time.unscaledTime - _closedAt < 0.35f) return true;
+            if (On(_titleSwitch, at) || On(_endSwitch, at)) { Switched(); return true; }
             if (!On(_titleSettings, at) && !On(_endSettings, at) && !On(_pauseSettings, at)) return false;
             OpenSettings();
             if (Changed != null) Changed();
@@ -381,6 +401,15 @@ namespace Runner.Game
             _closedAt = -10f;
             if (Tap(new Vector2(1f, 1f))) return "a tap outside the buttons does not start a run";
             return null;
+        }
+#endif
+
+#if UNITY_STANDALONE || UNITY_EDITOR
+        /// <summary>For the PC check: taps the middle of the Practice or Weekly course button now on show.</summary>
+        public bool PressSwitch()
+        {
+            RectTransform button = _titleSwitch.gameObject.activeInHierarchy ? _titleSwitch : _endSwitch;
+            return Tap(RectTransformUtility.WorldToScreenPoint(null, button.TransformPoint(button.rect.center)));
         }
 #endif
 

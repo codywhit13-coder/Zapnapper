@@ -125,11 +125,15 @@ namespace Runner.Game
 
             // The longest texts the game can show.
             _hud.Score(1234567);
-            _hud.ShowEnd(1234567, "Two stumbles. The cloud caught you.", "The Cloud: That looked very stationary.", "Best: 1234567 m", false);
+            _hud.ShowEnd(1234567, "Two stumbles. The cloud caught you.", "The Cloud: That looked very stationary.", "Best this week: 1234567 m", false, "Weekly course");
             _hud.Readout("Storm test build    120 fps    slowest 1000 ms    20.0 m/s");
             yield return Picture("18-longest-text");
             _hud.OpenSettings();
             yield return Picture("30-settings");
+            _hud.ShowTitle("ZAPNAPPER");
+            _hud.Week(1234567, "59 minutes");
+            yield return Picture("31-title-longest");
+            yield return Weeks();
             _hud.ShowRun();
             _hud.Danger(1f);
             _hud.Charge(1f);
@@ -433,6 +437,68 @@ namespace Runner.Game
             while (Time.realtimeSinceStartupAsDouble < until) { Listen(0.016f); yield return null; }
             string fault = AudioSettings.driverCapabilities == 0 ? "no sound device" : _sounds.Fault();
             _report.AppendLine(fault == null ? "sound: all clips found, three music layers in step" : "PROBLEM: " + fault);
+        }
+
+        /// <summary>
+        /// Plays through a change of week with a pretend clock, touching the real buttons: the same course all week,
+        /// a new one on Monday, a run that began on Sunday still counted for Sunday, and practice kept apart.
+        /// </summary>
+        private IEnumerator Weeks()
+        {
+            var real = _clock;
+            long monday = Weekly.StartsAt(3000), now = monday - 7000;
+            string fault = null;
+            Action<bool, string> need = (ok, what) => { if (!ok && fault == null) fault = what; };
+            Action toEnd = () =>
+            {
+                for (int i = 0; i < 20000 && _run.End == RunEnd.None; i++) Advance(Tick);
+                for (int i = 0; i < 90; i++) Advance(Tick);
+                need(_state == State.Ended, "a run without swipes did not end");
+            };
+            _clock = () => now;
+            ShowTitle();
+            ulong sunday = _run.Seed;
+            need(sunday == Weekly.Seed(2999), "the title is not on the week's course");
+            yield return Picture("32-title-last-minute");
+            StartWeekly(true);
+            need(_run.Seed == sunday && _state == State.Running, "the run is not on the week's course");
+            now = monday + 1000;
+            toEnd();
+            int first = _run.Score;
+            need(_bests.Week(2999) == first && _bests.Week(3000) == 0, "a run from Sunday was counted for the wrong week");
+            StartWeekly(false);
+            need(_run.Seed == Weekly.Seed(3000) && _run.Seed != sunday, "Monday did not bring a new course");
+            for (int i = 0; i < 30; i++) Advance(Tick);
+            yield return Picture("33-new-weekly-course");
+            toEnd();
+            yield return Picture("34-weekly-end");
+            int second = _run.Score;
+            StartWeekly(false);
+            need(_run.Seed == Weekly.Seed(3000), "the course changed within the week");
+            toEnd();
+            need(!_record && _run.Score == second, "the same run on the same course scored differently");
+            need(_bests.Practice == 0, "a weekly run was counted as practice");
+            need(_hud.PressSwitch() && _state == State.Running && Practising, "the Practice button did not start practice");
+            ulong random = _run.Seed;
+            need(random != Weekly.Seed(3000), "practice ran the weekly course");
+            toEnd();
+            yield return Picture("35-practice-end");
+            need(_bests.Practice == _run.Score && _bests.Week(3000) == second, "practice was counted for the week");
+            StartPractice(false);
+            need(_run.Seed != random, "practice repeated a course");
+            toEnd();
+            need(_hud.PressSwitch() && !Practising && _run.Seed == Weekly.Seed(3000), "the Weekly course button did not go back");
+            // The title is left open while the week changes.
+            now = monday + Weekly.WeekMs - 1000;
+            ShowTitle();
+            now += 2000;
+            Advance(Tick);
+            StartWeekly(true);
+            need(_run.Seed == Weekly.Seed(3001), "a title left open over the change ran the old course");
+            ShowTitle();
+            need(_hud.PressSwitch() && _state == State.Running && Practising, "the title's Practice button did not work");
+            _clock = real;
+            _report.AppendLine(fault == null ? "weekly: same course all week, new one on Monday, bests kept apart, buttons work" : "PROBLEM: " + fault);
         }
 
         private static bool SparkAhead(Run run, int mm)
