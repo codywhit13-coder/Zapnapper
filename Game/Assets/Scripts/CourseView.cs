@@ -7,7 +7,7 @@ namespace Runner.Game
     /// <summary>Builds the visible course ahead of the runner and clears it away behind.</summary>
     public sealed class CourseView
     {
-        // Top speed is 20 m/s, so this is over 7 seconds of warning. The haze hides the far end.
+        // Top speed is 23 m/s, so this is over 6 seconds of warning. The haze hides the far end.
         private const double AheadMetres = 150;
         private const double BehindMetres = 14;
 

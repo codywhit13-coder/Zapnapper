@@ -372,6 +372,21 @@ namespace Runner.Game
         }
 
         /// <summary>How much there is to draw, and how long the game's own work takes per frame, over a long run at top speed.</summary>
+        private void CountView(ref int mostThings, ref int mostCorners)
+        {
+            int things = 0, corners = 0;
+            Plane[] view = GeometryUtility.CalculateFrustumPlanes(_view);
+            foreach (SkinnedMeshRenderer r in FindObjectsByType<SkinnedMeshRenderer>(FindObjectsSortMode.None)) { things++; corners += r.sharedMesh.vertexCount; }
+            foreach (MeshRenderer r in FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+            {
+                if (!GeometryUtility.TestPlanesAABB(view, r.bounds)) continue;
+                things++;
+                corners += r.GetComponent<MeshFilter>().sharedMesh.vertexCount;
+            }
+            mostThings = Math.Max(mostThings, things);
+            mostCorners = Math.Max(mostCorners, corners);
+        }
+
         private IEnumerator Speed()
         {
             var scene = new Scene { Seed = 7 };
@@ -388,22 +403,23 @@ namespace Runner.Game
                 double took = (Time.realtimeSinceStartupAsDouble - from) * 1000;
                 total += took;
                 worst = Math.Max(worst, took);
-                if (i % 150 != 0) continue;
-                int things = 0, corners = 0;
-                Plane[] view = GeometryUtility.CalculateFrustumPlanes(_view);
-                foreach (SkinnedMeshRenderer r in FindObjectsByType<SkinnedMeshRenderer>(FindObjectsSortMode.None)) { things++; corners += r.sharedMesh.vertexCount; }
-                foreach (MeshRenderer r in FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+                if (i % 150 == 0) CountView(ref mostThings, ref mostCorners);
+            }
+            long grew = (GC.GetTotalMemory(false) - memory) / 1024;
+            // Other courses put other scenery side by side, so look for the heaviest view on several.
+            for (ulong seed = 11; seed <= 16; seed++)
+            {
+                scene = new Scene { Seed = seed };
+                Play(scene);
+                for (int i = 0; i < 6000 && _run.End == RunEnd.None; i++)
                 {
-                    if (!GeometryUtility.TestPlanesAABB(view, r.bounds)) continue;
-                    things++;
-                    corners += r.GetComponent<MeshFilter>().sharedMesh.vertexCount;
+                    MoveOn(scene);
+                    if (i % 60 == 0) CountView(ref mostThings, ref mostCorners);
                 }
-                mostThings = Math.Max(mostThings, things);
-                mostCorners = Math.Max(mostCorners, corners);
             }
             _report.AppendLine(string.Format(CultureInfo.InvariantCulture,
                 "speed: start-up {0:0} ms; at most {1} things and {2} corners in view; own work {3:0.00} ms a frame, worst {4:0.0} ms; memory grew {5} KB in {6} frames",
-                _startUpMs, mostThings, mostCorners, total / frames, worst, (GC.GetTotalMemory(false) - memory) / 1024, frames));
+                _startUpMs, mostThings, mostCorners, total / frames, worst, grew, frames));
             if (mostCorners > 250000 || mostThings > 450) _report.AppendLine("PROBLEM: too much to draw for a phone");
             yield return null;
         }

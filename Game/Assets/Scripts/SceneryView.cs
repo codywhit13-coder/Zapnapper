@@ -23,6 +23,8 @@ namespace Runner.Game
 
         private const double Ahead = 150, Behind = 30;
         private const double Every = 9;
+        // The biggest islands are the costliest things to draw, so only so many stand at once.
+        private const int MostCliffs = 2, MostVillages = 5;
 
         private readonly Shapes _shapes;
         private readonly PathMap _path;
@@ -143,8 +145,17 @@ namespace Runner.Game
             Put(Dice(1) < 0.5f ? Kind.Cliff : Kind.Village, corner - 0.01, to, Dice(1) < 0.5f ? -14f : -6f, 40f);
         }
 
+        private int Standing(Kind kind)
+        {
+            int n = 0;
+            foreach (Prop p in _props) if (p.Kind == kind) n++;
+            return n;
+        }
+
         private void Put(Kind kind, double at, float across, float up, float beyond = 0f)
         {
+            if (kind == Kind.Cliff && Standing(Kind.Cliff) >= MostCliffs) kind = Kind.Village;
+            if (kind == Kind.Village && Standing(Kind.Village) >= MostVillages) kind = Kind.Beacon;
             float yaw;
             Vector3 place = _path.At(at, across, true, out yaw);
             place += PathMap.Forward(yaw) * beyond;
