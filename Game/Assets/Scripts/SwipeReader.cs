@@ -24,6 +24,7 @@ namespace Runner.Game
 
         public readonly List<Swipe> Swipes = new List<Swipe>();
         public bool Tapped { get; private set; }
+        /// <summary>Where the finger came down, so a thumb that rolls off a button still counts for it.</summary>
         public Vector2 TapAt { get; private set; }
 
         /// <summary>About 4.5 mm of finger travel.</summary>
@@ -53,9 +54,9 @@ namespace Runner.Game
                     case TouchPhase.Stationary: Drag(touch.fingerId, touch.position); break;
                     case TouchPhase.Ended:
                         Drag(touch.fingerId, touch.position);
-                        Lift(touch.fingerId, true, touch.position);
+                        Lift(touch.fingerId, true);
                         break;
-                    case TouchPhase.Canceled: Lift(touch.fingerId, false, touch.position); break;
+                    case TouchPhase.Canceled: Lift(touch.fingerId, false); break;
                 }
             }
 
@@ -64,7 +65,7 @@ namespace Runner.Game
                 Vector2 mouse = Input.mousePosition;
                 if (Input.GetMouseButtonDown(0)) Press(MouseSlot, mouse);
                 else if (Input.GetMouseButton(0)) Drag(MouseSlot, mouse);
-                if (Input.GetMouseButtonUp(0)) Lift(MouseSlot, true, mouse);
+                if (Input.GetMouseButtonUp(0)) Lift(MouseSlot, true);
             }
 
             if (Input.GetKeyDown(KeyCode.LeftArrow)) Swipes.Add(Swipe.Left);
@@ -82,9 +83,9 @@ namespace Runner.Game
             _fingers[slot] = finger;
         }
 
-        private void Lift(int slot, bool canTap, Vector2 position)
+        private void Lift(int slot, bool canTap)
         {
-            if (canTap && _fingers[slot].Down && !_fingers[slot].Swiped) { Tapped = true; TapAt = position; }
+            if (canTap && _fingers[slot].Down && !_fingers[slot].Swiped) { Tapped = true; TapAt = _fingers[slot].Origin; }
             _fingers[slot].Down = false;
         }
 

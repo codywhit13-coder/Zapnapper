@@ -11,13 +11,19 @@ namespace Runner.Game
     {
 #if UNITY_IOS && !UNITY_EDITOR
         [DllImport("__Internal")] private static extern void RunnerTap(int kind);
-        [DllImport("__Internal")] private static extern bool RunnerLessMotion();
+        [DllImport("__Internal")] private static extern void RunnerPrepare();
+        [DllImport("__Internal")] [return: MarshalAs(UnmanagedType.I1)] private static extern bool RunnerLessMotion();
+
+        /// <summary>Wakes the vibration motor up early, so its first use does not cause a hitch.</summary>
+        public static void Prepare() { RunnerPrepare(); }
 
         public static bool PrefersLessMotion { get { return RunnerLessMotion(); } }
 
         public static void Vibrate(Tap kind) { if (Choices.Vibration) RunnerTap((int)kind); }
 #else
         public static bool PrefersLessMotion { get { return false; } }
+
+        public static void Prepare() { }
 
         public static void Vibrate(Tap kind) { }
 #endif

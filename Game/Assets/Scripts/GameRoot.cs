@@ -74,6 +74,7 @@ namespace Runner.Game
             _path = new PathMap(_settings);
             _courseView = new CourseView(shapes, _path, _settings, _effects);
             _runnerView = new RunnerView(shapes, _path, _settings, view, transform, _effects);
+            Phone.Prepare();
             _sounds = new Sounds(transform, view);
             _hud = new Hud(transform);
             _hud.Changed = _sounds.Click;
@@ -182,7 +183,7 @@ namespace Runner.Game
                     AdvanceRun(dt);
                     break;
                 case State.Ended:
-                    _sinceEnd += dt;
+                    _sinceEnd += Mathf.Min(dt, 0.1f);
                     HearEnding();
                     if (_endWords != null && _sinceEnd > WordsDelayAfterEnd)
                     {

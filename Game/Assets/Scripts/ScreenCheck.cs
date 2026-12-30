@@ -134,6 +134,8 @@ namespace Runner.Game
 
             yield return Speed();
             yield return Hear();
+            string button = _hud.TryButtons();
+            _report.AppendLine(button == null ? "buttons: settings open, switch and close; no accidental starts" : "PROBLEM: " + button);
 
             _report.Insert(0, string.Format(CultureInfo.InvariantCulture,
                 "screen {0}x{1}; runner stayed between {2:0.00} and {3:0.00} across, {4:0.00} and {5:0.00} up (0 and 1 are the screen edges)\n",

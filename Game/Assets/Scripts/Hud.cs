@@ -26,6 +26,7 @@ namespace Runner.Game
         private Rect _lastSafeArea;
         private int _shownScore = -1;
         private RectTransform _card;     // the card on show, or null while running
+        private float _closedAt = -10f;
         private float _popLeft, _popFor, _time, _amount;
 
         /// <summary>Called when the player changes a setting.</summary>
@@ -349,19 +350,49 @@ namespace Runner.Game
                 foreach (Row row in _rows)
                     if (On(row.Area, at)) { row.Set(!row.Get()); Refresh(); if (Changed != null) Changed(); return true; }
                 if (_card != null) _card.gameObject.SetActive(true);
+                _closedAt = Time.unscaledTime;
                 _settingsCard.gameObject.SetActive(false);      // the Close button, or anywhere else
                 if (Changed != null) Changed();
                 return true;
             }
+            // The second half of a double tap on Close must not start a run.
+            if (Time.unscaledTime - _closedAt < 0.35f) return true;
             if (!On(_titleSettings, at) && !On(_endSettings, at) && !On(_pauseSettings, at)) return false;
             OpenSettings();
             if (Changed != null) Changed();
             return true;
         }
 
+#if UNITY_STANDALONE || UNITY_EDITOR
+        /// <summary>For the PC check: taps the title's Settings button, then Close twice. Says what went wrong, or nothing.</summary>
+        public string TryButtons()
+        {
+            ShowTitle("TEST");
+            Vector2 button = RectTransformUtility.WorldToScreenPoint(null, _titleSettings.TransformPoint(_titleSettings.rect.center));
+            if (!Tap(button) || !SettingsOpen) return "the Settings button did not open the settings";
+            foreach (Row row in _rows)
+            {
+                bool was = row.Get();
+                Vector2 at = RectTransformUtility.WorldToScreenPoint(null, row.Area.TransformPoint(row.Area.rect.center));
+                if (!Tap(at) || row.Get() == was) return row.Area.name + " did not switch";
+                if (!Tap(at) || row.Get() != was) return row.Area.name + " did not switch back";
+            }
+            if (!Tap(new Vector2(1f, 1f)) || SettingsOpen) return "the settings did not close";
+            if (!Tap(new Vector2(1f, 1f))) return "a double tap on Close would start a run";
+            _closedAt = -10f;
+            if (Tap(new Vector2(1f, 1f))) return "a tap outside the buttons does not start a run";
+            return null;
+        }
+#endif
+
         private static bool On(RectTransform area, Vector2 at)
         {
-            return area.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(area, at, null);
+            if (!area.gameObject.activeInHierarchy) return false;
+            // A little larger than it looks, for thumbs.
+            Vector2 local;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(area, at, null, out local);
+            Rect r = area.rect;
+            return local.x > r.xMin - 24f && local.x < r.xMax + 24f && local.y > r.yMin - 14f && local.y < r.yMax + 6f;
         }
 
         public void Score(int metres)

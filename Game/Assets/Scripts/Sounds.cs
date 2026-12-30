@@ -22,7 +22,7 @@ namespace Runner.Game
         private readonly AudioSource _hum, _wind, _buttons;
         private int _next, _sparks, _rings, _step;
         private float _sinceSpark;
-        private double _musicFrom;
+        private float _tried = -10f;
 
         /// <summary>For checks that run without a listener.</summary>
         public bool Silent;
@@ -56,11 +56,12 @@ namespace Runner.Game
         /// <summary>All three start at the same instant, so they stay in time with each other.</summary>
         private void StartMusic()
         {
-            _musicFrom = AudioSettings.dspTime + 0.12;
+            double at = AudioSettings.dspTime + 0.12;
+            _tried = Time.realtimeSinceStartup;
             foreach (AudioSource layer in _layers)
             {
                 layer.Stop();
-                layer.PlayScheduled(_musicFrom);
+                layer.PlayScheduled(at);
             }
             _hum.Play();
             _wind.Play();
@@ -153,7 +154,7 @@ namespace Runner.Game
             if (Silent) return;
             _sinceSpark += dt;
             // Starts the music, and starts it again if unplugging headphones stopped it.
-            if (!AudioListener.pause && !_layers[0].isPlaying && AudioSettings.dspTime > _musicFrom + 0.5) StartMusic();
+            if (!AudioListener.pause && !_layers[0].isPlaying && Time.realtimeSinceStartup > _tried + 0.6f) StartMusic();
             float full = Choices.Music ? MusicLoudness : 0f;
             Level(_layers, 0, full * music * (1f - 0.35f * glide), dt * 1.5f);
             Level(_layers, 1, full * chase, dt * (chase > 0.1f ? 2.5f : 0.5f));

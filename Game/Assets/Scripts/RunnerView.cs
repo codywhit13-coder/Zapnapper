@@ -280,20 +280,20 @@ namespace Runner.Game
 
         private void MoveCamera(Vector3 position, float side, float yaw, float speed, float dt)
         {
+            dt = Mathf.Max(dt, 0.0001f);     // smoothing divides by it
             _cameraYaw = Mathf.SmoothDampAngle(_cameraYaw, yaw, ref _cameraYawSpeed, 0.10f, Mathf.Infinity, dt);
             _cameraSide = Mathf.SmoothDamp(_cameraSide, side, ref _cameraSideSpeed, 0.10f, Mathf.Infinity, dt);
 
             // Follow most, not all, of a lane change, and little of a jump.
-            Vector3 focus = position - PathMap.Right(yaw) * side + PathMap.Right(_cameraYaw) * (_cameraSide * 0.65f);
+            Vector3 focus = position - PathMap.Right(yaw) * side + PathMap.Right(_cameraYaw) * (Mathf.Lerp(_cameraSide * 0.65f, side, Ease(_title)));
             float air = Mathf.SmoothStep(0f, 1f, _glide), title = Ease(_title);
             focus.y = Mathf.Max(0f, position.y) * Mathf.Lerp(0.25f, 0.9f, air);
-            Vector3 forward = PathMap.Forward(_cameraYaw);
 
             // On the title screen the camera is in front, low and close. It swings round when the run starts.
             float orbit = _cameraYaw + 196f * title;
             Vector3 eye = focus - PathMap.Forward(orbit) * Mathf.Lerp(Mathf.Lerp(7.2f, 9.5f, air), 5.6f, title)
                 + Vector3.up * Mathf.Lerp(Mathf.Lerp(5.0f, 4.2f, air), 1.25f, title);
-            Vector3 look = focus + forward * (6.5f * (1f - title)) + Vector3.up * Mathf.Lerp(0.8f, 1.45f, title);
+            Vector3 look = focus + PathMap.Forward(orbit) * (6.5f * (1f - title)) + Vector3.up * Mathf.Lerp(0.8f, 1.45f, title);
 
             _shake = Mathf.MoveTowards(_shake, 0f, dt * 2.8f);
             if (_shake > 0f && !Choices.Calm)
