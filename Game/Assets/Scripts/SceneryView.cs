@@ -1,0 +1,208 @@
+using System.Collections.Generic;
+using Runner.Rules;
+using UnityEngine;
+
+namespace Runner.Game
+{
+    /// <summary>
+    /// Villages, windmills, balloons and kites floating beside the course.
+    /// Only for looks: it never comes near the path and the rules know nothing about it.
+    /// </summary>
+    public sealed class SceneryView
+    {
+        private enum Kind { Village, Cliff, Mill, Beacon, Trees, Rocks, Balloon, Kite }
+
+        private struct Prop
+        {
+            public Kind Kind;
+            public double At;
+            public Transform Whole, Turning;
+            public Vector3 Rest;
+            public float Yaw, Phase;
+        }
+
+        private const double Ahead = 150, Behind = 30;
+        private const double Every = 9;
+
+        private readonly Shapes _shapes;
+        private readonly PathMap _path;
+        private readonly Effects _effects;
+        private readonly List<Prop> _props = new List<Prop>();
+
+        private Course _course;
+        private uint _seed;
+        private int _nextCorner;        // row number of the corner that ends the current leg
+        private double _next, _legStart, _legEnd;
+        private int _turnBefore, _turnAfter;
+        private int _count;
+
+        public SceneryView(Shapes shapes, PathMap path, Effects effects)
+        {
+            _shapes = shapes;
+            _path = path;
+            _effects = effects;
+        }
+
+        public void Begin(Course course, ulong seed)
+        {
+            foreach (Prop p in _props) Remove(p);
+            _props.Clear();
+            _course = course;
+            _seed = (uint)(seed ^ (seed >> 32));
+            _nextCorner = -1;
+            _legEnd = -40;
+            _count = 0;
+            _turnAfter = 0;
+            NextLeg();
+            _legStart = -1000;
+        }
+
+        private void NextLeg()
+        {
+            _turnBefore = _turnAfter;
+            _legStart = _legEnd;
+            _next = _legStart + 4;
+            do _nextCorner++; while (_course[_nextCorner].Kind != RowKind.Corner);
+            _legEnd = _course[_nextCorner].StartMm / 1000.0;
+            _turnAfter = _course[_nextCorner].TurnDirection;
+        }
+
+        /// <summary>"known" is how far the path has been laid out.</summary>
+        public void Show(double runnerMetres, double known)
+        {
+            double to = System.Math.Min(runnerMetres + Ahead, known);
+            while (_next < to)
+            {
+                if (_next < _legEnd) { Place(_next); _next += Every; continue; }
+                double after = _course[_nextCorner].EndMm / 1000.0;
+                if (after > to) break;
+                Backdrop();
+                _legEnd = after;
+                NextLeg();
+            }
+            for (int i = _props.Count - 1; i >= 0; i--)
+            {
+                if (_props[i].At > runnerMetres - Behind) continue;
+                Remove(_props[i]);
+                _props.RemoveAt(i);
+            }
+        }
+
+        private void Remove(Prop p)
+        {
+            _shapes.Return(p.Whole.gameObject);
+            if (p.Turning != null) _shapes.Return(p.Turning.gameObject);
+        }
+
+        private float Dice(int salt)
+        {
+            unchecked
+            {
+                uint h = _seed * 2654435761u ^ (uint)_count * 374761393u ^ (uint)salt * 668265263u;
+                h ^= h >> 15; h *= 2246822519u; h ^= h >> 13; h *= 3266489917u; h ^= h >> 16;
+                return (h & 0xFFFFFF) / 16777216f;
+            }
+        }
+
+        private void Place(double at)
+        {
+            _count++;
+            int side = _count % 2 == 0 ? 1 : -1;
+            double toCorner = _legEnd - at, fromCorner = at - _legStart;
+            // The next stretch of path crosses this side soon, so keep it open to look at.
+            bool inner = side == _turnAfter && toCorner < 75;
+            if (side == _turnAfter && toCorner < 24) return;
+            if (side == _turnBefore && fromCorner < 24) return;
+
+            float pick = Dice(1);
+            float across, up;
+            Kind kind;
+            if (inner)
+            {
+                kind = pick < 0.5f ? Kind.Rocks : Kind.Trees;
+                across = Mathf.Lerp(12f, 20f, Dice(2));
+                up = Mathf.Lerp(-11f, -8f, Dice(3));
+            }
+            else if (pick < 0.30f) { kind = Kind.Village; across = Mathf.Lerp(19f, 30f, Dice(2)); up = Mathf.Lerp(-8f, -2.5f, Dice(3)); }
+            else if (pick < 0.42f) { kind = Kind.Cliff; across = Mathf.Lerp(30f, 42f, Dice(2)); up = Mathf.Lerp(-12f, -6f, Dice(3)); }
+            else if (pick < 0.56f) { kind = Kind.Mill; across = Mathf.Lerp(13f, 19f, Dice(2)); up = Mathf.Lerp(-4.5f, -1.5f, Dice(3)); }
+            else if (pick < 0.62f) { kind = Kind.Beacon; across = Mathf.Lerp(14f, 24f, Dice(2)); up = Mathf.Lerp(-6f, -2f, Dice(3)); }
+            else if (pick < 0.74f) { kind = Kind.Trees; across = Mathf.Lerp(10f, 16f, Dice(2)); up = Mathf.Lerp(-6f, -1.5f, Dice(3)); }
+            else if (pick < 0.82f) { kind = Kind.Rocks; across = Mathf.Lerp(8.5f, 15f, Dice(2)); up = Mathf.Lerp(-6f, 1f, Dice(3)); }
+            else if (pick < 0.92f) { kind = Kind.Balloon; across = Mathf.Lerp(13f, 28f, Dice(2)); up = Mathf.Lerp(3f, 11f, Dice(3)); }
+            else { kind = Kind.Kite; across = Mathf.Lerp(8f, 13f, Dice(2)); up = Mathf.Lerp(4.5f, 8f, Dice(3)); }
+            Put(kind, at, side * across, up);
+        }
+
+        /// <summary>Something to look at straight ahead, beyond the bend.</summary>
+        private void Backdrop()
+        {
+            _count++;
+            double corner = _legEnd;
+            float to = -_turnAfter * Mathf.Lerp(4f, 12f, Dice(2));
+            Put(Dice(1) < 0.5f ? Kind.Cliff : Kind.Village, corner - 0.01, to, Dice(1) < 0.5f ? -14f : -6f, 40f);
+        }
+
+        private void Put(Kind kind, double at, float across, float up, float beyond = 0f)
+        {
+            float yaw;
+            Vector3 place = _path.At(at, across, true, out yaw);
+            place += PathMap.Forward(yaw) * beyond;
+            place.y = up;
+            Models m = _shapes.Models;
+            Mesh mesh;
+            float turn = Dice(4) * 360f, size = Mathf.Lerp(0.9f, 1.15f, Dice(5));
+            switch (kind)
+            {
+                case Kind.Village: mesh = m.Villages[(int)(Dice(6) * 2.99f)]; break;
+                case Kind.Cliff: mesh = m.Cliff; break;
+                case Kind.Mill: mesh = m.Mill; turn = yaw + Mathf.Sign(across) * 28f; break;
+                case Kind.Beacon: mesh = m.Lighthouse; break;
+                case Kind.Trees: mesh = m.Tree; break;
+                case Kind.Rocks: mesh = m.Islet; break;
+                case Kind.Balloon: mesh = m.Balloon; break;
+                default: mesh = m.Kite; turn = yaw + Mathf.Sign(across) * 20f; break;
+            }
+            var p = new Prop { Kind = kind, At = at, Rest = place, Yaw = turn, Phase = Dice(7) * 6.28f };
+            p.Whole = _shapes.Take(mesh, place, Quaternion.Euler(0f, turn, 0f), Vector3.one * size).transform;
+            if (kind == Kind.Mill)
+            {
+                Vector3 hub = place + Quaternion.Euler(0f, turn, 0f) * new Vector3(0f, 5.4f, -1.85f) * size;
+                p.Turning = _shapes.Take(m.Sails, hub, Quaternion.Euler(0f, turn, 0f), Vector3.one * size).transform;
+            }
+            _props.Add(p);
+        }
+
+        public void Animate(float time)
+        {
+            foreach (Prop p in _props)
+            {
+                float t = time + p.Phase;
+                switch (p.Kind)
+                {
+                    case Kind.Mill:
+                        p.Turning.localRotation = Quaternion.Euler(0f, p.Yaw, 0f) * Quaternion.Euler(0f, 0f, t * 38f);
+                        _effects.Glow(p.Rest + Vector3.up * 2.5f, 5f, Shapes.Warm, 0.16f);
+                        break;
+                    case Kind.Balloon:
+                        p.Whole.localPosition = p.Rest + new Vector3(Mathf.Sin(t * 0.4f) * 0.8f, Mathf.Sin(t * 0.7f) * 0.7f, 0f);
+                        _effects.Glow(p.Whole.localPosition + Vector3.down * 2.2f, 3.2f, Shapes.Warm, 0.3f + 0.08f * Mathf.Sin(t * 3f));
+                        break;
+                    case Kind.Kite:
+                        p.Whole.localPosition = p.Rest + new Vector3(Mathf.Sin(t * 1.1f) * 0.7f, Mathf.Sin(t * 1.9f) * 0.4f, 0f);
+                        p.Whole.localRotation = Quaternion.Euler(0f, p.Yaw, 0f) * Quaternion.Euler(14f, 0f, Mathf.Sin(t * 1.5f) * 18f);
+                        break;
+                    case Kind.Village:
+                        _effects.Glow(p.Rest + Vector3.up * 1.5f, 11f, Shapes.Warm, 0.2f);
+                        break;
+                    case Kind.Cliff:
+                        _effects.Glow(p.Rest + Vector3.up * 5f, 14f, Shapes.Warm, 0.16f);
+                        break;
+                    case Kind.Beacon:
+                        _effects.Glow(p.Rest + Vector3.up * 8.2f, 4f + 0.5f * Mathf.Sin(t * 2f), Shapes.Warm, 0.55f);
+                        break;
+                }
+            }
+        }
+    }
+}

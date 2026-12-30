@@ -10,8 +10,6 @@ namespace Runner.Game
         // Top speed is 20 m/s, so this is over 7 seconds of warning. The haze hides the far end.
         private const double AheadMetres = 150;
         private const double BehindMetres = 14;
-        private const float FloorThickness = 0.6f;
-        private const float CliffHeight = 5f;
 
         private struct Piece
         {
@@ -27,15 +25,21 @@ namespace Runner.Game
             public Transform Box;
         }
 
-        private struct RingBoxes
+        private struct RingHoop
         {
             public Ring Ring;
-            public GameObject[] Boxes;
+            public Transform Hoop;
             public float Pop;           // seconds since it was collected
         }
 
-        private const int RingSides = 10;
-        private const float RingRadius = 1.3f;
+        private struct Lamp
+        {
+            public double At;
+            public Vector3 Light, Pool;
+            public Color Color;
+        }
+
+        private const float PopTime = 0.3f;
         private const float SinkTime = 0.7f;
 
         private readonly Shapes _shapes;
@@ -44,25 +48,33 @@ namespace Runner.Game
         private readonly float _width;
         private readonly Queue<Piece> _pieces = new Queue<Piece>();
         private readonly List<SparkBox> _sparks = new List<SparkBox>();
-        private readonly List<RingBoxes> _rings = new List<RingBoxes>();
+        private readonly List<RingHoop> _rings = new List<RingHoop>();
+        private readonly Queue<Lamp> _lamps = new Queue<Lamp>();
+        private readonly Effects _effects;
+        private readonly Models _models;
+        private readonly SceneryView _scenery;
         private float _sink = -1f;      // seconds since a landing stretch began to clear
 
         private Course _course;
         private int _nextRow;
         private double _floorDone;
-        private double _nextStripe;
+        private int _tile;
 
-        public CourseView(Shapes shapes, PathMap path, Settings settings)
+        public CourseView(Shapes shapes, PathMap path, Settings settings, Effects effects)
         {
             _shapes = shapes;
+            _models = shapes.Models;
+            _effects = effects;
+            _scenery = new SceneryView(shapes, path, effects);
             _path = path;
             _lane = settings.LaneWidthMm / 1000f;
             _width = _lane * 3f;
         }
 
-        public void Begin(Course course)
+        public void Begin(Course course, ulong seed)
         {
-            while (_pieces.Count > 0) _shapes.ReturnBox(_pieces.Dequeue().Box);
+            while (_pieces.Count > 0) _shapes.Return(_pieces.Dequeue().Box);
+            _lamps.Clear();
             _sparks.Clear();
             RemoveRings();
             _sink = -1f;
@@ -70,7 +82,8 @@ namespace Runner.Game
             _course = course;
             _nextRow = 0;
             _floorDone = -BehindMetres;
-            _nextStripe = 0;
+            _tile = 0;
+            _scenery.Begin(course, seed);
             Show(0);
         }
 
@@ -78,7 +91,9 @@ namespace Runner.Game
         {
             while (_course[_nextRow].StartMm / 1000.0 < runnerMetres + AheadMetres) Build(_course[_nextRow++]);
             while (_pieces.Count > 0 && _pieces.Peek().EndMetres < runnerMetres - BehindMetres)
-                _shapes.ReturnBox(_pieces.Dequeue().Box);
+                _shapes.Return(_pieces.Dequeue().Box);
+            while (_lamps.Count > 0 && _lamps.Peek().At < runnerMetres - 9) _lamps.Dequeue();
+            _scenery.Show(runnerMetres, _floorDone);
         }
 
         /// <summary>Puts up the rings and clears the landing stretch.</summary>
@@ -94,7 +109,14 @@ namespace Runner.Game
         /// <summary>Moves the small things: spinning sparks, popping rings, sinking obstacles.</summary>
         public void Animate(double runnerMetres, float time, float dt)
         {
-            Quaternion spin = Quaternion.Euler(45f, time * 140f, 45f);
+            _scenery.Animate(time);
+            foreach (Lamp lamp in _lamps)
+            {
+                float flicker = 0.9f + 0.1f * Mathf.Sin(time * 7f + (float)lamp.At);
+                _effects.Glow(lamp.Light, 1.25f, lamp.Color, 0.5f * flicker);
+                _effects.Ground(lamp.Pool, 2.3f, lamp.Color, 0.26f * flicker, true);
+            }
+
             for (int i = _sparks.Count - 1; i >= 0; i--)
             {
                 SparkBox s = _sparks[i];
@@ -102,21 +124,35 @@ namespace Runner.Game
                 if (gone) s.Box.gameObject.SetActive(false);
                 // Once behind the runner the box may be reused for something else, so let go of it.
                 if (gone || s.Row.SparksMm[s.Bit] / 1000.0 < runnerMetres - 2) _sparks.RemoveAt(i);
-                else s.Box.localRotation = spin;
+                else
+                {
+                    float phase = time * 3f + s.Bit * 0.7f;
+                    s.Box.localRotation = Quaternion.Euler(0f, time * 170f + s.Bit * 40f, 0f);
+                    Vector3 at = s.Box.localPosition;
+                    at.y = 0.95f + 0.1f * Mathf.Sin(phase);
+                    s.Box.localPosition = at;
+                    _effects.Glow(at, 0.62f, Shapes.Spark, 0.55f);
+                }
             }
 
             for (int i = _rings.Count - 1; i >= 0; i--)
             {
-                RingBoxes r = _rings[i];
+                RingHoop r = _rings[i];
                 if (r.Ring.Taken)
                 {
                     r.Pop += dt;
-                    float grow = 0.16f * Mathf.Max(0f, 1f - r.Pop / 0.25f);
-                    foreach (GameObject box in r.Boxes) box.transform.localScale = new Vector3(grow, 1.2f, grow);
+                    float t = r.Pop / PopTime;
+                    r.Hoop.localScale = new Vector3(1f + t * 0.8f, 1f + t * 0.8f, Mathf.Max(0.01f, 1f - t));
+                    _effects.Glow(r.Hoop.localPosition, 1.5f + 1.5f * t, Shapes.Ring, 0.8f * Mathf.Max(0f, 1f - t));
                     _rings[i] = r;
                 }
-                if (r.Pop < 0.25f && r.Ring.Mm / 1000.0 > runnerMetres - 12) continue;
-                foreach (GameObject box in r.Boxes) _shapes.ReturnBox(box);
+                else
+                {
+                    r.Hoop.localRotation = Quaternion.Euler(0f, r.Hoop.localEulerAngles.y, time * 40f);
+                    _effects.Glow(r.Hoop.localPosition, 2.1f, Shapes.Ring, 0.16f);
+                }
+                if (r.Pop < PopTime && r.Ring.Mm / 1000.0 > runnerMetres - 12) continue;
+                _shapes.Return(r.Hoop.gameObject);
                 _rings.RemoveAt(i);
             }
 
@@ -129,42 +165,30 @@ namespace Runner.Game
                 Vector3 p = piece.Box.transform.localPosition;
                 p.y -= dt * (passed ? 16f : 7f);
                 piece.Box.transform.localPosition = p;
-                if (p.y < -2f) piece.Box.SetActive(false);
+                if (p.y < -3.2f) piece.Box.SetActive(false);
             }
             if (_sink >= 0f && (_sink += dt) > SinkTime) _sink = -1f;
         }
 
-        private RingBoxes BuildRing(Ring ring)
+        private RingHoop BuildRing(Ring ring)
         {
-            var built = new RingBoxes { Ring = ring, Boxes = new GameObject[RingSides] };
             float yaw;
             Vector3 centre = _path.At(ring.Mm / 1000.0, (ring.Slot - 1) * _lane, false, out yaw);
             centre.y = ring.HeightMm / 1000f + 0.9f;
-            Vector3 right = PathMap.Right(yaw);
-            float side = 2f * RingRadius * Mathf.Tan(Mathf.PI / RingSides) + 0.08f;
-            for (int i = 0; i < RingSides; i++)
-            {
-                float degrees = i * 360f / RingSides;
-                float a = degrees * Mathf.Deg2Rad;
-                Vector3 p = centre + (right * Mathf.Cos(a) + Vector3.up * Mathf.Sin(a)) * RingRadius;
-                Quaternion q = Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(0f, 0f, degrees);
-                built.Boxes[i] = _shapes.TakeBox(Shapes.Ring, p, q, new Vector3(0.16f, side, 0.16f));
-            }
-            return built;
+            GameObject hoop = _shapes.Take(_models.Ring, centre, Quaternion.Euler(0f, yaw, 0f), Vector3.one);
+            return new RingHoop { Ring = ring, Hoop = hoop.transform };
         }
 
         private void RemoveRings()
         {
-            foreach (RingBoxes r in _rings)
-                foreach (GameObject box in r.Boxes) _shapes.ReturnBox(box);
+            foreach (RingHoop r in _rings) _shapes.Return(r.Hoop.gameObject);
             _rings.Clear();
         }
 
         private void Bridge(Row gap)
         {
             double start = gap.StartMm / 1000.0, end = gap.EndMm / 1000.0;
-            for (double at = start + 0.4; at < end; at += 0.8)
-                Box(Shapes.Bridge, at, 0f, -0.1f, new Vector3(_width + 0.2f, 0.2f, 0.66f), end);
+            Put(_models.Bridge, (start + end) / 2, 0f, 0f, new Vector3(1f, 1f, (float)(end - start) + 0.3f), end);
         }
 
         private void Sparks(Row row)
@@ -173,7 +197,7 @@ namespace Runner.Game
             for (int i = 0; i < row.SparksMm.Length; i++)
             {
                 double at = row.SparksMm[i] / 1000.0;
-                GameObject box = Box(Shapes.Spark, at, side, 0.9f, Vector3.one * 0.42f, at);
+                GameObject box = Put(_models.Spark, at, side, 0.95f, Vector3.one, at);
                 _sparks.Add(new SparkBox { Row = row, Bit = i, Box = box.transform });
             }
         }
@@ -187,18 +211,16 @@ namespace Runner.Game
             {
                 case RowKind.Gap:
                     FloorTo(start);
-                    EdgeStripe(start - 0.2);
-                    EdgeStripe(end + 0.2);
+                    Lip(start - 0.2);
+                    Lip(end + 0.2);
                     if (row.Cleared) Bridge(row);
                     _floorDone = end;
-                    _nextStripe = end + 5;
                     break;
                 case RowKind.Corner:
                     FloorTo(start);
                     CornerPlatform(row);
                     _path.AddCorner(row);
                     _floorDone = end;
-                    _nextStripe = end + 5;
                     break;
                 default:
                     FloorTo(end);
@@ -207,21 +229,16 @@ namespace Runner.Game
             }
         }
 
-        /// <summary>Box placed by distance along the course, sideways offset and height of its centre.</summary>
-        private GameObject Box(Color color, double along, float side, float height, Vector3 size, double keepUntil, Row hazard = null)
+        /// <summary>A model placed by distance along the course, sideways offset and height.</summary>
+        private GameObject Put(Mesh model, double along, float side, float height, Vector3 size, double keepUntil, Row hazard = null, float turn = 0f)
         {
             float yaw;
             Vector3 p = _path.At(along, side, true, out yaw);
             p.y = height;
-            return Add(color, p, Quaternion.Euler(0f, yaw, 0f), size, keepUntil, hazard);
-        }
-
-        private GameObject Add(Color color, Vector3 position, Quaternion rotation, Vector3 size, double keepUntil, Row hazard = null)
-        {
             Piece piece;
             piece.EndMetres = keepUntil;
             piece.Hazard = hazard;
-            piece.Box = _shapes.TakeBox(color, position, rotation, size);
+            piece.Box = _shapes.Take(model, p, Quaternion.Euler(0f, yaw + turn, 0f), size);
             _pieces.Enqueue(piece);
             return piece.Box;
         }
@@ -229,29 +246,39 @@ namespace Runner.Game
         private void FloorTo(double to)
         {
             double from = _floorDone;
-            if (to <= from) return;
-            float length = (float)(to - from);
-            double middle = (from + to) / 2;
-            Box(Shapes.Floor, middle, 0f, -FloorThickness / 2f, new Vector3(_width + 0.6f, FloorThickness, length), to);
-            Box(Shapes.Cliff, middle, 0f, -FloorThickness - CliffHeight / 2f, new Vector3(_width - 1.5f, CliffHeight, length - 0.4f), to);
-            Box(Shapes.Stripe, middle, -_lane / 2f, 0.01f, new Vector3(0.08f, 0.02f, length), to);
-            Box(Shapes.Stripe, middle, _lane / 2f, 0.01f, new Vector3(0.08f, 0.02f, length), to);
-
-            // Regular cross lines and lamps give a sense of speed.
-            for (; _nextStripe < to; _nextStripe += 5)
+            if (to - from < 0.01) return;
+            int count = Mathf.Max(1, Mathf.RoundToInt((float)(to - from) / Models.TileLength));
+            double each = (to - from) / count;
+            for (int i = 0; i < count; i++)
             {
-                if (_nextStripe < from) continue;
-                Box(Shapes.Stripe, _nextStripe, 0f, 0.01f, new Vector3(_width, 0.02f, 0.12f), _nextStripe);
-                Box(Shapes.Lamp, _nextStripe, -_width / 2f - 0.15f, 0.35f, new Vector3(0.18f, 0.7f, 0.18f), _nextStripe);
-                Box(Shapes.Lamp, _nextStripe, _width / 2f + 0.15f, 0.35f, new Vector3(0.18f, 0.7f, 0.18f), _nextStripe);
+                double start = from + i * each, middle = start + each / 2;
+                _tile++;
+                Put(_models.Tiles[(_tile * 7 + _tile / 4) % _models.Tiles.Length], middle, 0f, 0f, new Vector3(1f, 1f, (float)each / Models.TileLength), start + each);
+                Beside(middle, start + each);
             }
             _floorDone = to;
         }
 
-        private void EdgeStripe(double at)
+        /// <summary>Lanterns, bushes and flags along the edge. They also give a sense of speed.</summary>
+        private void Beside(double at, double end)
         {
-            Box(Shapes.Edge, at, 0f, 0.02f, new Vector3(_width + 0.6f, 0.04f, 0.4f), at);
+            float edge = _width / 2f + 0.32f;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                int kind = (_tile * 2 + (side + 1) / 2 * 3) % 8;
+                if (kind == 0 || kind == 5)
+                {
+                    GameObject post = Put(_models.Lantern, at, side * edge, 0f, Vector3.one, end, null, side < 0 ? 0f : 180f);
+                    Vector3 p = post.transform.localPosition;
+                    Vector3 light = p + post.transform.localRotation * new Vector3(0.3f, 1.22f, 0f);
+                    _lamps.Enqueue(new Lamp { At = at, Light = light, Pool = new Vector3(light.x, 0.03f, light.z), Color = Shapes.Warm });
+                }
+                else if (kind == 3 || kind == 2) Put(_models.Bush, at, side * edge, 0f, Vector3.one, end, null, _tile * 70f);
+                else if (kind == 7) Put(_models.Flag, at, side * edge, 0f, Vector3.one, end, null, side < 0 ? 180f : 0f);
+            }
         }
+
+        private void Lip(double at) { Put(_models.Lip, at, 0f, 0f, Vector3.one, at); }
 
         private void Obstacle(Row row, int slot)
         {
@@ -266,43 +293,23 @@ namespace Runner.Game
             float seen = length + 0.2f;
             switch (hazard)
             {
-                case Hazard.Low:
-                    Box(Shapes.Low, middle, side, 0.45f, new Vector3(2.2f, 0.9f, seen), end, row);
-                    break;
-                case Hazard.High:
-                    Box(Shapes.High, middle, side, 2.0f, new Vector3(2.4f, 1.6f, seen), end, row);
-                    Box(Shapes.High, middle, side - 1.1f, 0.6f, new Vector3(0.16f, 1.2f, 0.16f), end, row);
-                    Box(Shapes.High, middle, side + 1.1f, 0.6f, new Vector3(0.16f, 1.2f, 0.16f), end, row);
-                    break;
-                case Hazard.Block:
-                    Box(Shapes.Block, middle, side, 1.2f, new Vector3(2.2f, 2.4f, seen), end, row);
-                    break;
+                case Hazard.Low: Put(_models.Low, middle, side, 0f, new Vector3(1f, 1f, seen / 0.8f), end, row); break;
+                case Hazard.High: Put(_models.High, middle, side, 0f, new Vector3(1f, 1f, seen / 0.8f), end, row); break;
+                case Hazard.Block: Put(_models.Block, middle, side, 0f, new Vector3(1.03f, 1f, seen), end, row); break;
             }
         }
 
         private void CornerPlatform(Row corner)
         {
-            double start = corner.StartMm / 1000.0;
-            double end = corner.EndMm / 1000.0;
-            double middle = start + _width / 2f;
-            float size = _width + 0.6f;
-            Box(Shapes.CornerFloor, middle, 0f, -FloorThickness / 2f + 0.005f, new Vector3(size, FloorThickness, _width), end);
-            Box(Shapes.Cliff, middle, 0f, -FloorThickness - CliffHeight / 2f, new Vector3(_width - 1.5f, CliffHeight, _width - 1.5f), end);
-
+            double start = corner.StartMm / 1000.0, end = corner.EndMm / 1000.0;
+            Put(_models.Corner, start + _width / 2f, 0f, 0f, Vector3.one, end);
             // Three big arrow heads on the far edge, pointing the way to turn.
-            for (int i = -1; i <= 1; i++)
+            GameObject sign = Put(corner.TurnDirection > 0 ? _models.SignRight : _models.SignLeft, start + _width + 0.35, 0f, 0f, Vector3.one, end);
+            _lamps.Enqueue(new Lamp
             {
-                float yaw;
-                Vector3 centre = _path.At(start + _width + 0.3, i * 2.2f, true, out yaw);
-                Vector3 right = PathMap.Right(yaw);
-                float tilt = 45f * corner.TurnDirection;
-                for (int half = -1; half <= 1; half += 2)
-                {
-                    Vector3 p = centre + right * (corner.TurnDirection * 0.1f) + Vector3.up * (2.6f + half * 0.52f);
-                    Quaternion q = Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(0f, 0f, half * tilt);
-                    Add(Shapes.Sign, p, q, new Vector3(0.42f, 1.7f, 0.25f), end);
-                }
-            }
+                At = end, Light = sign.transform.localPosition + Vector3.up * 2.6f,
+                Pool = sign.transform.localPosition + Vector3.up * 0.04f, Color = new Color(1f, 0.9f, 0.7f)
+            });
         }
     }
 }

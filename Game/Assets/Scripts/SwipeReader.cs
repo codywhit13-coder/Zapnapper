@@ -24,6 +24,7 @@ namespace Runner.Game
 
         public readonly List<Swipe> Swipes = new List<Swipe>();
         public bool Tapped { get; private set; }
+        public Vector2 TapAt { get; private set; }
 
         /// <summary>About 4.5 mm of finger travel.</summary>
         private static float Threshold
@@ -52,9 +53,9 @@ namespace Runner.Game
                     case TouchPhase.Stationary: Drag(touch.fingerId, touch.position); break;
                     case TouchPhase.Ended:
                         Drag(touch.fingerId, touch.position);
-                        Lift(touch.fingerId, true);
+                        Lift(touch.fingerId, true, touch.position);
                         break;
-                    case TouchPhase.Canceled: Lift(touch.fingerId, false); break;
+                    case TouchPhase.Canceled: Lift(touch.fingerId, false, touch.position); break;
                 }
             }
 
@@ -63,14 +64,14 @@ namespace Runner.Game
                 Vector2 mouse = Input.mousePosition;
                 if (Input.GetMouseButtonDown(0)) Press(MouseSlot, mouse);
                 else if (Input.GetMouseButton(0)) Drag(MouseSlot, mouse);
-                if (Input.GetMouseButtonUp(0)) Lift(MouseSlot, true);
+                if (Input.GetMouseButtonUp(0)) Lift(MouseSlot, true, mouse);
             }
 
             if (Input.GetKeyDown(KeyCode.LeftArrow)) Swipes.Add(Swipe.Left);
             if (Input.GetKeyDown(KeyCode.RightArrow)) Swipes.Add(Swipe.Right);
             if (Input.GetKeyDown(KeyCode.UpArrow)) Swipes.Add(Swipe.Up);
             if (Input.GetKeyDown(KeyCode.DownArrow)) Swipes.Add(Swipe.Down);
-            if (Input.GetKeyDown(KeyCode.Space)) Tapped = true;
+            if (Input.GetKeyDown(KeyCode.Space)) { Tapped = true; TapAt = new Vector2(-1f, -1f); }
         }
 
         private void Press(int slot, Vector2 position)
@@ -81,9 +82,9 @@ namespace Runner.Game
             _fingers[slot] = finger;
         }
 
-        private void Lift(int slot, bool canTap)
+        private void Lift(int slot, bool canTap, Vector2 position)
         {
-            if (canTap && _fingers[slot].Down && !_fingers[slot].Swiped) Tapped = true;
+            if (canTap && _fingers[slot].Down && !_fingers[slot].Swiped) { Tapped = true; TapAt = position; }
             _fingers[slot].Down = false;
         }
 

@@ -1,26 +1,64 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace Runner.Game
 {
-    /// <summary>Score, messages, the bolt and "cloud is close" bars, and a small test readout.</summary>
+    /// <summary>Everything written on the screen: score, bars, title, end card and the settings card.</summary>
     public sealed class Hud
     {
+        private static readonly Color Gold = new Color(1f, 0.84f, 0.32f), Pale = new Color(1f, 0.96f, 0.82f);
+        private static readonly Color Card = new Color(0.11f, 0.06f, 0.24f, 0.86f), Dark = new Color(0.09f, 0.04f, 0.20f, 0.72f);
+        private static readonly Color Lilac = new Color(0.80f, 0.72f, 1f);
+
+        private readonly Font _font;
+        private readonly Sprite _round, _boltIcon, _cloudIcon;
         private readonly RectTransform _safe;
-        private readonly Text _score;
-        private readonly Text _title;
-        private readonly Text _message;
-        private readonly Text _readout;
-        private readonly RectTransform _panel;
-        private readonly GameObject _danger;
-        private readonly RectTransform _dangerFill;
+        private readonly Text _score, _pop, _readout;
+        private readonly RectTransform _titleCard, _endCard, _pauseCard, _settingsCard;
+        private readonly Text _titleTap, _endTitle, _endScore, _endWords, _endBest, _endTap;
+        private readonly GameObject _charge, _danger;
+        private readonly RectTransform _chargeFill, _chargeIcon, _dangerFill;
+        private readonly Image _chargeColor;
+        private readonly RectTransform _titleSettings, _endSettings, _pauseSettings;
+        private readonly List<Row> _rows = new List<Row>();
         private Rect _lastSafeArea;
         private int _shownScore = -1;
-        private readonly Text _pop;
-        private readonly GameObject _charge;
-        private readonly RectTransform _chargeFill;
-        private readonly Image _chargeColor;
-        private float _popLeft;
+        private RectTransform _card;     // the card on show, or null while running
+        private float _popLeft, _popFor, _time, _amount;
+
+        /// <summary>Called when the player changes a setting.</summary>
+        public Action Changed;
+
+        private struct Row
+        {
+            public RectTransform Area;
+            public Text State;
+            public Image Back;
+            public Func<bool> Get;
+            public Action<bool> Set;
+        }
+
+        /// <summary>Colours the top and bottom of letters differently.</summary>
+        private sealed class TwoTone : BaseMeshEffect
+        {
+            public Color Top = Color.white, Bottom = Color.white;
+
+            public override void ModifyMesh(VertexHelper helper)
+            {
+                var v = new UIVertex();
+                for (int i = 0; i < helper.currentVertCount; i++)
+                {
+                    helper.PopulateUIVertex(ref v, i);
+                    // Each letter has four corners; the first two are the upper ones.
+                    Color c = i % 4 < 2 ? Top : Bottom;
+                    c.a *= v.color.a / 255f;
+                    v.color = c;
+                    helper.SetUIVertex(v, i);
+                }
+            }
+        }
 
         public Hud(Transform root)
         {
@@ -33,76 +71,91 @@ namespace Runner.Game
             scaler.referenceResolution = new Vector2(1000f, 1600f);
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
 
+            _font = Resources.Load<Font>("RunnerRound");
+            _round = Drawn(64, 30, p => { Vector2 q = new Vector2(Mathf.Max(Mathf.Abs(p.x) - 0.06f, 0f), Mathf.Max(Mathf.Abs(p.y) - 0.06f, 0f)); return q.magnitude < 0.92f; });
+            _boltIcon = Drawn(64, 0, p => Inside(p, 0.0f, 0.95f, 0.5f, 0.95f, 0.2f, 0.05f, -0.4f, 0.05f) || Inside(p, -0.1f, 0.25f, 0.5f, 0.25f, -0.3f, -0.95f));
+            _cloudIcon = Drawn(64, 0, p => (p - new Vector2(0f, 0.12f)).magnitude < 0.52f || (p - new Vector2(-0.52f, -0.16f)).magnitude < 0.38f
+                || (p - new Vector2(0.52f, -0.14f)).magnitude < 0.4f || (Mathf.Abs(p.x) < 0.55f && p.y < 0f && p.y > -0.53f));
+
             _safe = Rect(go.transform, "Safe area", Vector2.zero, Vector2.one);
-            // Darkens the scene behind messages, or white words get lost on the cloud and arrows.
-            RectTransform panel = Rect(_safe, "Panel", new Vector2(0.03f, 0.36f), new Vector2(0.97f, 0.83f));
-            panel.gameObject.AddComponent<Image>().color = new Color(0.08f, 0.05f, 0.16f, 0.72f);
-            _panel = panel;
+            _score = Label(_safe, 118, 0f, 0.885f, 1f, 1f);
+            Tone(_score, Color.white, Gold);
 
-            Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            _score = Label(font, 96, new Vector2(0f, 0.88f), new Vector2(1f, 1f));
-            _title = Label(font, 120, new Vector2(0f, 0.68f), new Vector2(1f, 0.82f));
-            _message = Label(font, 54, new Vector2(0.05f, 0.365f), new Vector2(0.95f, 0.67f));
-            _readout = Label(font, 34, new Vector2(0f, 0f), new Vector2(1f, 0.035f));
-
-            _pop = Label(font, 64, new Vector2(0f, 0.755f), new Vector2(1f, 0.825f));
-            _pop.color = Shapes.FullBolt;
-
-            _chargeFill = Bar(font, "Bolt", 0.866f, out _charge);
+            _chargeFill = Bar(_boltIcon, Gold, 0.858f, out _charge, out _chargeIcon);
             _chargeColor = _chargeFill.GetComponent<Image>();
-            _dangerFill = Bar(font, "Cloud", 0.836f, out _danger);
+            RectTransform cloudIcon;
+            _dangerFill = Bar(_cloudIcon, new Color(1f, 0.52f, 0.62f), 0.822f, out _danger, out cloudIcon);
             _danger.SetActive(false);
+
+            _pop = Label(_safe, 78, 0f, 0.735f, 1f, 0.81f);
+            Tone(_pop, Color.white, Gold);
+
+            // Title: big name on top, short help at the bottom, the scene in between.
+            _titleCard = Rect(_safe, "Title", Vector2.zero, Vector2.one);
+            Text name = Label(_titleCard, 178, 0f, 0.82f, 1f, 0.96f);
+            name.text = "";
+            Tone(name, new Color(1f, 0.97f, 0.72f), new Color(1f, 0.68f, 0.18f));
+            Heavy(name, 7f);
+            name.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 4f);
+            Name = name;
+            Text line = Label(_titleCard, 46, 0.05f, 0.775f, 0.95f, 0.825f);
+            line.text = "You stole its lightning. Run!";
+            line.color = Pale;
+            Heavy(line, 3f);
+            Panel(_titleCard, 0.05f, 0.115f, 0.95f, 0.285f, Card);
+            Text help = Label(_titleCard, 47, 0.06f, 0.12f, 0.94f, 0.28f);
+            help.text = "Swipe left or right to dodge and turn.\nSwipe up to jump, down to slide.\nFill the bolt, then jump to glide!";
+            help.lineSpacing = 1.12f;
+            _titleTap = Label(_titleCard, 74, 0f, 0.29f, 1f, 0.36f);
+            _titleTap.text = "Tap to run";
+            Tone(_titleTap, Color.white, Gold);
+            _titleSettings = Button(_titleCard, "Settings", 0.3f, 0.04f, 0.7f, 0.098f);
+
+            _endCard = Rect(_safe, "End", Vector2.zero, Vector2.one);
+            Panel(_endCard, 0.05f, 0.045f, 0.95f, 0.475f, Card);
+            _endTitle = Label(_endCard, 46, 0.08f, 0.405f, 0.92f, 0.465f);
+            _endTitle.color = Lilac;
+            _endScore = Label(_endCard, 128, 0.06f, 0.315f, 0.94f, 0.41f);
+            Tone(_endScore, Color.white, Gold);
+            _endBest = Label(_endCard, 48, 0.08f, 0.27f, 0.92f, 0.318f);
+            _endWords = Label(_endCard, 44, 0.08f, 0.185f, 0.92f, 0.268f);
+            _endWords.color = Pale;
+            _endTap = Label(_endCard, 64, 0.08f, 0.115f, 0.92f, 0.182f);
+            _endTap.text = "Tap to run again";
+            Tone(_endTap, Color.white, Gold);
+            _endSettings = Button(_endCard, "Settings", 0.32f, 0.058f, 0.68f, 0.108f);
+
+            _pauseCard = Rect(_safe, "Pause", Vector2.zero, Vector2.one);
+            Panel(_pauseCard, 0.1f, 0.42f, 0.9f, 0.68f, Card);
+            Text paused = Label(_pauseCard, 112, 0.1f, 0.58f, 0.9f, 0.67f);
+            paused.text = "Paused";
+            Tone(paused, Color.white, Gold);
+            Label(_pauseCard, 56, 0.1f, 0.51f, 0.9f, 0.58f).text = "Tap to carry on";
+            _pauseSettings = Button(_pauseCard, "Settings", 0.3f, 0.44f, 0.7f, 0.495f);
+
+            _settingsCard = Rect(_safe, "Settings", Vector2.zero, Vector2.one);
+            Panel(_settingsCard, 0.05f, 0.24f, 0.95f, 0.76f, new Color(0.13f, 0.07f, 0.28f, 0.97f));
+            Text heading = Label(_settingsCard, 84, 0.1f, 0.675f, 0.9f, 0.75f);
+            heading.text = "Settings";
+            Tone(heading, Color.white, Gold);
+            Choice("Music", 0.605f, () => Choices.Music, v => Choices.Music = v);
+            Choice("Sounds", 0.535f, () => Choices.Sound, v => Choices.Sound = v);
+            Choice("Vibration", 0.465f, () => Choices.Vibration, v => Choices.Vibration = v);
+            Choice("Reduced motion", 0.395f, () => Choices.Calm, v => Choices.Calm = v);
+            Button(_settingsCard, "Close", 0.3f, 0.27f, 0.7f, 0.335f);
+
+            _readout = Label(_safe, 32, 0f, 0f, 1f, 0.03f);
+            _readout.color = new Color(1f, 1f, 1f, 0.55f);
+            Show(null);
         }
 
-        /// <summary>A named bar. Returns the part that fills up.</summary>
-        private RectTransform Bar(Font font, string name, float bottom, out GameObject whole)
-        {
-            RectTransform row = Rect(_safe, name, new Vector2(0f, bottom), new Vector2(1f, bottom + 0.02f));
-            RectTransform back = Rect(row, "Back", new Vector2(0.27f, 0f), new Vector2(0.77f, 1f));
-            back.gameObject.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.45f);
-            RectTransform fill = Rect(back, "Fill", Vector2.zero, Vector2.one);
-            fill.gameObject.AddComponent<Image>().color = Shapes.Cloud;
-            Text label = Label(font, 34, Vector2.zero, Vector2.one);
-            label.rectTransform.SetParent(row, false);
-            label.rectTransform.anchorMin = new Vector2(0f, -0.5f);
-            label.rectTransform.anchorMax = new Vector2(0.25f, 1.5f);
-            label.alignment = TextAnchor.MiddleRight;
-            label.text = name;
-            whole = row.gameObject;
-            return fill;
-        }
+        private Text Name { get; set; }
 
-        /// <summary>Bolt charge from 0 to 1. Below 0 hides the bar.</summary>
-        public void Charge(float amount)
-        {
-            if (_charge.activeSelf != amount >= 0f) _charge.SetActive(amount >= 0f);
-            _chargeFill.anchorMax = new Vector2(Mathf.Clamp01(amount), 1f);
-            _chargeColor.color = Color.Lerp(Shapes.Bolt, Shapes.FullBolt, amount);
-        }
-
-        /// <summary>A short word of praise or advice that fades by itself.</summary>
-        public void Pop(string text, float seconds)
-        {
-            _pop.text = text;
-            _popLeft = seconds;
-        }
-
-        public bool Popping { get { return _popLeft > 0f; } }
-
-        public void Animate(float dt)
-        {
-            if (_popLeft <= 0f) return;
-            _popLeft -= dt;
-            Color c = _pop.color;
-            c.a = Mathf.Clamp01(_popLeft / 0.25f);
-            _pop.color = c;
-            if (_popLeft <= 0f) _pop.text = "";
-        }
+        // ------------------------------------------------------------ building
 
         private static RectTransform Rect(Transform parent, string name, Vector2 min, Vector2 max)
         {
-            var go = new GameObject(name);
-            var rect = go.AddComponent<RectTransform>();
+            var rect = new GameObject(name).AddComponent<RectTransform>();
             rect.SetParent(parent, false);
             rect.anchorMin = min;
             rect.anchorMax = max;
@@ -111,21 +164,122 @@ namespace Runner.Game
             return rect;
         }
 
-        private Text Label(Font font, int size, Vector2 min, Vector2 max)
+        private Text Label(Transform parent, int size, float left, float bottom, float right, float top)
         {
-            var text = Rect(_safe, "Label", min, max).gameObject.AddComponent<Text>();
-            text.font = font;
+            var text = Rect(parent, "Label", new Vector2(left, bottom), new Vector2(right, top)).gameObject.AddComponent<Text>();
+            text.font = _font;
             text.fontSize = size;
             text.alignment = TextAnchor.MiddleCenter;
             text.color = Color.white;
             text.raycastTarget = false;
             text.horizontalOverflow = HorizontalWrapMode.Wrap;
             text.verticalOverflow = VerticalWrapMode.Overflow;
-            var shadow = text.gameObject.AddComponent<Shadow>();
-            shadow.effectColor = new Color(0f, 0f, 0f, 0.7f);
-            shadow.effectDistance = new Vector2(3f, -3f);
             return text;
         }
+
+        private static void Tone(Text text, Color top, Color bottom)
+        {
+            var tone = text.gameObject.AddComponent<TwoTone>();
+            tone.Top = top;
+            tone.Bottom = bottom;
+            Heavy(text, 4f);
+        }
+
+        /// <summary>A dark outline and drop shadow, so words stand out on any background.</summary>
+        private static void Heavy(Text text, float by)
+        {
+            foreach (Outline old in text.GetComponents<Outline>()) UnityEngine.Object.Destroy(old);
+            var outline = text.gameObject.AddComponent<Outline>();
+            outline.effectColor = new Color(0.12f, 0.04f, 0.26f, 0.95f);
+            outline.effectDistance = new Vector2(by, by);
+            var shadow = text.gameObject.AddComponent<Shadow>();
+            shadow.effectColor = new Color(0.10f, 0.03f, 0.22f, 0.8f);
+            shadow.effectDistance = new Vector2(0f, -by * 2f);
+        }
+
+        private Image Panel(Transform parent, float left, float bottom, float right, float top, Color color)
+        {
+            var image = Rect(parent, "Panel", new Vector2(left, bottom), new Vector2(right, top)).gameObject.AddComponent<Image>();
+            image.sprite = _round;
+            image.type = Image.Type.Sliced;
+            image.color = color;
+            image.raycastTarget = false;
+            return image;
+        }
+
+        private RectTransform Button(Transform parent, string words, float left, float bottom, float right, float top)
+        {
+            Image back = Panel(parent, left, bottom, right, top, new Color(0.42f, 0.30f, 0.72f, 0.95f));
+            Label(back.transform, 44, 0f, 0f, 1f, 1f).text = words;
+            return back.rectTransform;
+        }
+
+        private void Choice(string words, float bottom, Func<bool> get, Action<bool> set)
+        {
+            RectTransform area = Rect(_settingsCard, words, new Vector2(0.09f, bottom), new Vector2(0.91f, bottom + 0.062f));
+            Panel(area, 0f, 0f, 1f, 1f, new Color(1f, 1f, 1f, 0.07f));
+            Text label = Label(area, 48, 0.05f, 0f, 0.7f, 1f);
+            label.text = words;
+            label.alignment = TextAnchor.MiddleLeft;
+            Image back = Panel(area, 0.74f, 0.14f, 0.97f, 0.86f, Color.white);
+            Text state = Label(back.transform, 44, 0f, 0f, 1f, 1f);
+            _rows.Add(new Row { Area = area, State = state, Back = back, Get = get, Set = set });
+        }
+
+        /// <summary>A bar with a picture in front of it. Returns the part that fills up.</summary>
+        private RectTransform Bar(Sprite icon, Color color, float bottom, out GameObject whole, out RectTransform picture)
+        {
+            RectTransform row = Rect(_safe, "Bar", new Vector2(0.24f, bottom), new Vector2(0.80f, bottom + 0.024f));
+            Panel(row, 0f, 0f, 1f, 1f, Dark);
+            RectTransform track = Rect(row, "Track", new Vector2(0.012f, 0.16f), new Vector2(0.988f, 0.84f));
+            var fill = Rect(track, "Fill", Vector2.zero, Vector2.one).gameObject.AddComponent<Image>();
+            fill.sprite = _round;
+            fill.type = Image.Type.Sliced;
+            fill.color = color;
+            fill.pixelsPerUnitMultiplier = 2.4f;
+            picture = Rect(row, "Icon", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
+            picture.sizeDelta = new Vector2(74f, 74f);
+            picture.anchoredPosition = new Vector2(-26f, 0f);
+            var image = picture.gameObject.AddComponent<Image>();
+            image.sprite = icon;
+            image.color = color;
+            var edge = picture.gameObject.AddComponent<Outline>();
+            edge.effectColor = new Color(0.12f, 0.04f, 0.26f, 0.95f);
+            edge.effectDistance = new Vector2(4f, 4f);
+            whole = row.gameObject;
+            return fill.rectTransform;
+        }
+
+        /// <summary>A small white picture made from a rule that says what is inside, from -1 to 1 each way.</summary>
+        private static Sprite Drawn(int size, int border, Func<Vector2, bool> inside)
+        {
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    int hit = 0;
+                    for (int k = 0; k < 16; k++)
+                        if (inside(new Vector2((x + (k % 4 + 0.5f) / 4f) / size * 2f - 1f, (y + (k / 4 + 0.5f) / 4f) / size * 2f - 1f))) hit++;
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)(hit * 255 / 16));
+                }
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp };
+            texture.SetPixels32(pixels);
+            texture.Apply(true, true);
+            return Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, Vector4.one * border);
+        }
+
+        private static bool Inside(Vector2 p, params float[] corners)
+        {
+            for (int i = 0; i < corners.Length; i += 2)
+            {
+                int j = (i + 2) % corners.Length;
+                float dx = corners[j] - corners[i], dy = corners[j + 1] - corners[i + 1];
+                if (dx * (p.y - corners[i + 1]) - dy * (p.x - corners[i]) > 0f) return false;
+            }
+            return true;
+        }
+
+        // ------------------------------------------------------------ what to show
 
         /// <summary>Keeps everything clear of the notch, Dynamic Island and home bar.</summary>
         public void FitScreen(Rect area)
@@ -136,6 +290,80 @@ namespace Runner.Game
             _safe.anchorMax = new Vector2(area.xMax / Screen.width, area.yMax / Screen.height);
         }
 
+        private void Show(RectTransform card)
+        {
+            _card = card;
+            _titleCard.gameObject.SetActive(card == _titleCard);
+            _endCard.gameObject.SetActive(card == _endCard);
+            _pauseCard.gameObject.SetActive(card == _pauseCard);
+            _settingsCard.gameObject.SetActive(false);
+            _score.enabled = card == null || card == _pauseCard;
+            if (card != null) Pop("", 0f);
+        }
+
+        public void ShowTitle(string name)
+        {
+            Name.text = name;
+            Show(_titleCard);
+            Charge(-1f);
+        }
+
+        public void ShowRun() { Show(null); }
+
+        public void ShowPause() { Show(_pauseCard); }
+
+        public void ShowEnd(int score, string reason, string taunt, string best, bool record)
+        {
+            Show(_endCard);
+            _endTitle.text = reason;
+            _endScore.text = score + " m";
+            _endWords.text = taunt;
+            _endBest.text = best;
+            _endBest.color = record ? Gold : Color.white;
+        }
+
+        public bool SettingsOpen { get { return _settingsCard.gameObject.activeSelf; } }
+
+        public void OpenSettings()
+        {
+            if (_card != null) _card.gameObject.SetActive(false);
+            _settingsCard.gameObject.SetActive(true);
+            Refresh();
+        }
+
+        private void Refresh()
+        {
+            foreach (Row row in _rows)
+            {
+                bool on = row.Get();
+                row.State.text = on ? "On" : "Off";
+                row.Back.color = on ? new Color(0.20f, 0.62f, 0.52f) : new Color(0.32f, 0.26f, 0.44f);
+            }
+        }
+
+        /// <summary>True if the tap was meant for a button, so it must not start a run.</summary>
+        public bool Tap(Vector2 at)
+        {
+            if (SettingsOpen)
+            {
+                foreach (Row row in _rows)
+                    if (On(row.Area, at)) { row.Set(!row.Get()); Refresh(); if (Changed != null) Changed(); return true; }
+                if (_card != null) _card.gameObject.SetActive(true);
+                _settingsCard.gameObject.SetActive(false);      // the Close button, or anywhere else
+                if (Changed != null) Changed();
+                return true;
+            }
+            if (!On(_titleSettings, at) && !On(_endSettings, at) && !On(_pauseSettings, at)) return false;
+            OpenSettings();
+            if (Changed != null) Changed();
+            return true;
+        }
+
+        private static bool On(RectTransform area, Vector2 at)
+        {
+            return area.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(area, at, null);
+        }
+
         public void Score(int metres)
         {
             if (metres == _shownScore) return;
@@ -143,30 +371,57 @@ namespace Runner.Game
             _score.text = metres + " m";
         }
 
-        /// <summary>Shows a panel of words, or hides it if the title is empty. Low leaves the scene above it in view.</summary>
-        public void Say(string title, string message, bool showScore, bool low = false)
+        /// <summary>Bolt charge from 0 to 1. Below 0 hides the bar.</summary>
+        public void Charge(float amount)
         {
-            _panel.gameObject.SetActive(title.Length > 0);
-            Span(_panel, low ? 0.04f : 0.36f, low ? 0.475f : 0.83f);
-            Span(_title.rectTransform, low ? 0.345f : 0.68f, low ? 0.465f : 0.82f);
-            Span(_message.rectTransform, low ? 0.045f : 0.365f, low ? 0.345f : 0.67f);
-            _score.enabled = showScore;
-            _title.text = title;
-            if (title.Length > 0) Pop("", 0f);
-            _message.text = message;
+            if (_charge.activeSelf != amount >= 0f) _charge.SetActive(amount >= 0f);
+            _amount = amount;
+            Fill(_chargeFill, amount);
+            _chargeColor.color = Color.Lerp(new Color(1f, 0.70f, 0.20f), new Color(1f, 0.95f, 0.55f), amount);
         }
 
-        private static void Span(RectTransform rect, float bottom, float top)
+        private static void Fill(RectTransform fill, float amount)
         {
-            rect.anchorMin = new Vector2(rect.anchorMin.x, bottom);
-            rect.anchorMax = new Vector2(rect.anchorMax.x, top);
+            fill.gameObject.SetActive(amount > 0.01f);
+            fill.anchorMax = new Vector2(Mathf.Clamp(amount, 0.06f, 1f), 1f);
         }
 
         public void Danger(float left)
         {
             bool show = left > 0f;
             if (_danger.activeSelf != show) _danger.SetActive(show);
-            if (show) _dangerFill.anchorMax = new Vector2(left, 1f);
+            if (show) Fill(_dangerFill, left);
+        }
+
+        /// <summary>A short word of praise or advice that fades by itself.</summary>
+        public void Pop(string text, float seconds)
+        {
+            _pop.text = text;
+            _popLeft = _popFor = seconds;
+            Animate(0f);
+        }
+
+        public bool Popping { get { return _popLeft > 0f; } }
+
+        public void Animate(float dt)
+        {
+            _time += dt;
+            float beat = 1f + (Choices.Calm ? 0f : 0.045f * Mathf.Sin(_time * 5f));
+            _titleTap.rectTransform.localScale = Vector3.one * beat;
+            _endTap.rectTransform.localScale = Vector3.one * beat;
+            // The little bolt throbs once it is full.
+            _chargeIcon.localScale = Vector3.one * (_amount >= 1f ? 1.2f + (Choices.Calm ? 0f : 0.12f * Mathf.Sin(_time * 11f)) : 1f);
+
+            if (_popLeft <= 0f) return;
+            _popLeft -= dt;
+            Color c = Color.white;
+            c.a = Mathf.Clamp01(_popLeft / 0.25f);
+            _pop.color = c;
+            // Springs in, then settles.
+            float age = _popFor - _popLeft;
+            float size = Choices.Calm ? 1f : 1f + 0.45f * Mathf.Exp(-age * 9f) * Mathf.Cos(age * 24f);
+            _pop.rectTransform.localScale = Vector3.one * size;
+            if (_popLeft <= 0f) _pop.text = "";
         }
 
         public void Readout(string text) { _readout.text = text; }

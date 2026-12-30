@@ -50,6 +50,7 @@ namespace Runner.Game
             _view = GetComponentInChildren<Camera>();
             _heroShape = transform.Find("Hero");
             Application.runInBackground = true;
+            _sounds.Silent = true;
             enabled = false;                                // the check moves time forward itself
             StartCoroutine(Check());
         }
@@ -65,7 +66,9 @@ namespace Runner.Game
             Directory.CreateDirectory(_folder);
             for (int i = 0; i < 5; i++) yield return null;  // let the window settle
             FitHud();
+            for (int i = 0; i < 90; i++) Advance(Tick);
             yield return Picture("01-title");
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-film") >= 0) { yield return Film(); yield break; }
 
             var normal = new Scene { Seed = 7 };
             Play(normal);
@@ -118,14 +121,19 @@ namespace Runner.Game
 
             // The longest texts the game can show.
             _hud.Score(1234567);
-            _hud.Say("1234567 m", "Two stumbles. The cloud caught you.\nThe Cloud: That looked very stationary.\nBest: 1234567 m\n\nTap to run again", true, true);
-            _hud.Readout("Step 2 test build    120 fps    slowest 1000 ms    20.0 m/s");
+            _hud.ShowEnd(1234567, "Two stumbles. The cloud caught you.", "The Cloud: That looked very stationary.", "Best: 1234567 m", false);
+            _hud.Readout("Step 4 test build    120 fps    slowest 1000 ms    20.0 m/s");
             yield return Picture("18-longest-text");
-            _hud.Say("", "", true);
+            _hud.OpenSettings();
+            yield return Picture("30-settings");
+            _hud.ShowRun();
             _hud.Danger(1f);
             _hud.Charge(1f);
             _hud.Pop("Bolt full! Jump to glide", 1f);
             yield return Picture("29-longest-pop");
+
+            yield return Speed();
+            yield return Hear();
 
             _report.Insert(0, string.Format(CultureInfo.InvariantCulture,
                 "screen {0}x{1}; runner stayed between {2:0.00} and {3:0.00} across, {4:0.00} and {5:0.00} up (0 and 1 are the screen edges)\n",
@@ -133,6 +141,72 @@ namespace Runner.Game
             if (_left < 0f || _right > 1f || _low < 0f || _high > 1f) _report.AppendLine("PROBLEM: the runner left the screen");
             File.WriteAllText(Path.Combine(_folder, "report.txt"), _report.ToString());
             Application.Quit();
+        }
+
+        /// <summary>With -film: one picture every few steps, to judge movement. Title, swing round, run, glide, crash.</summary>
+        private IEnumerator Film()
+        {
+            var scene = new Scene { Seed = 11 };
+            Prepare(scene.Seed, true);
+            _pilot = new Pilot(_run, _settings, 0, 0);
+            _runnerView.DrawTitle(Tick);
+            StartRunning();
+            for (int i = 0; i < 12; i++) { for (int k = 0; k < 5; k++) MoveOn(scene); yield return Picture("film-a" + i.ToString("00")); }
+            for (int i = 0; i < 12; i++) { for (int k = 0; k < 2; k++) MoveOn(scene); yield return Picture("film-b" + i.ToString("00")); }
+            for (int i = 0; i < 20000 && !_run.Gliding; i++) MoveOn(scene);
+            for (int i = 0; i < 12; i++) { for (int k = 0; k < 22; k++) MoveOn(scene); yield return Picture("film-c" + i.ToString("00")); }
+            Scene crash = FindEnding(RunEnd.Crashed);
+            Play(crash);
+            for (int i = 0; i < 20000 && _run.End == RunEnd.None; i++) MoveOn(crash);
+            for (int i = 0; i < 12; i++) { for (int k = 0; k < 5; k++) Advance(Tick); yield return Picture("film-d" + i.ToString("00")); }
+            Application.Quit();
+        }
+
+        /// <summary>How much there is to draw, and how long the game's own work takes per frame, over a long run at top speed.</summary>
+        private IEnumerator Speed()
+        {
+            var scene = new Scene { Seed = 7 };
+            Play(scene);
+            for (int i = 0; i < 8000 && _run.Metres < 1500; i++) MoveOn(scene);
+            int mostThings = 0, mostCorners = 0;
+            double total = 0, worst = 0;
+            long memory = GC.GetTotalMemory(true);
+            const int frames = 1500;
+            for (int i = 0; i < frames; i++)
+            {
+                double from = Time.realtimeSinceStartupAsDouble;
+                MoveOn(scene);
+                double took = (Time.realtimeSinceStartupAsDouble - from) * 1000;
+                total += took;
+                worst = Math.Max(worst, took);
+                if (i % 150 != 0) continue;
+                int things = 0, corners = 0;
+                Plane[] view = GeometryUtility.CalculateFrustumPlanes(_view);
+                foreach (MeshRenderer r in FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+                {
+                    if (!GeometryUtility.TestPlanesAABB(view, r.bounds)) continue;
+                    things++;
+                    corners += r.GetComponent<MeshFilter>().sharedMesh.vertexCount;
+                }
+                mostThings = Math.Max(mostThings, things);
+                mostCorners = Math.Max(mostCorners, corners);
+            }
+            _report.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "speed: start-up {0:0} ms; at most {1} things and {2} corners in view; own work {3:0.00} ms a frame, worst {4:0.0} ms; memory grew {5} KB in {6} frames",
+                _startUpMs, mostThings, mostCorners, total / frames, worst, (GC.GetTotalMemory(false) - memory) / 1024, frames));
+            if (mostCorners > 250000 || mostThings > 450) _report.AppendLine("PROBLEM: too much to draw for a phone");
+            yield return null;
+        }
+
+        /// <summary>Plays the music with the volume at zero and checks that every layer runs in step.</summary>
+        private IEnumerator Hear()
+        {
+            AudioListener.volume = 0f;
+            _sounds.Silent = false;
+            double until = Time.realtimeSinceStartupAsDouble + 1.0;
+            while (Time.realtimeSinceStartupAsDouble < until) { Listen(0.016f); yield return null; }
+            string fault = AudioSettings.driverCapabilities == 0 ? "no sound device" : _sounds.Fault();
+            _report.AppendLine(fault == null ? "sound: all clips found, three music layers in step" : "PROBLEM: " + fault);
         }
 
         private static bool SparkAhead(Run run, int mm)
@@ -200,7 +274,7 @@ namespace Runner.Game
             for (int i = 0; i < 20000 && _run.End == RunEnd.None; i++) MoveOn(scene);
             for (int i = 0; i < 30; i++) Advance(Tick);
             yield return Picture(name + "-a");
-            for (int i = 0; i < 60; i++) Advance(Tick);
+            for (int i = 0; i < 75; i++) Advance(Tick);
             yield return Picture(name + "-b");
         }
 

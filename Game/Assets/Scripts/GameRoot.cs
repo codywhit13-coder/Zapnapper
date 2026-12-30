@@ -14,7 +14,7 @@ namespace Runner.Game
 
         private const float StepTime = 1f / Settings.StepsPerSecond;
         private const float TapDelayAfterEnd = 0.25f;
-        private const float WordsDelayAfterEnd = 0.7f;      // lets the ending play before words cover it
+        private const float WordsDelayAfterEnd = 1.0f;      // lets the ending play before words cover it
         private const string BestKey = "best-metres";
         private const string CloudName = "The Cloud";   // becomes a player's name once there is a leaderboard
 
@@ -24,11 +24,16 @@ namespace Runner.Game
         private CourseView _courseView;
         private RunnerView _runnerView;
         private Hud _hud;
+        private Effects _effects;
+        private SkyView _sky;
+        private Sounds _sounds;
+        private int _endScene;          // how much of the ending has been heard
         private Run _run;
         private Pilot _pilot;
         private State _state;
         private float _unspent;
         private float _sinceEnd;
+        private bool _record;
         private string _endWords;       // waiting to be shown, or null
         private int _best;
 
@@ -41,8 +46,11 @@ namespace Runner.Game
             new GameObject("Game").AddComponent<GameRoot>();
         }
 
+        private float _startUpMs;
+
         private void Awake()
         {
+            float from = Time.realtimeSinceStartup;
             Application.targetFrameRate = 60;
             QualitySettings.vSyncCount = 0;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
@@ -55,23 +63,27 @@ namespace Runner.Game
             var cameraObject = new GameObject("Camera");
             cameraObject.transform.SetParent(transform, false);
             var view = cameraObject.AddComponent<Camera>();
-            view.clearFlags = CameraClearFlags.SolidColor;
-            view.backgroundColor = Shapes.Sky;
             view.nearClipPlane = 0.2f;
             view.farClipPlane = 200f;
 
-            var shapes = new Shapes(transform);
-            _path = new PathMap(_settings);
-            _courseView = new CourseView(shapes, _path, _settings);
-            _runnerView = new RunnerView(shapes, _path, _settings, view, transform);
-            _hud = new Hud(transform);
+            QualitySettings.antiAliasing = 4;     // smooth edges; cheap on Apple's graphics chips
 
-            Prepare(NewSeed());
+            var shapes = new Shapes(transform);
+            _effects = new Effects(transform, view);
+            _sky = new SkyView(view);
+            _path = new PathMap(_settings);
+            _courseView = new CourseView(shapes, _path, _settings, _effects);
+            _runnerView = new RunnerView(shapes, _path, _settings, view, transform, _effects);
+            _sounds = new Sounds(transform, view);
+            _hud = new Hud(transform);
+            _hud.Changed = _sounds.Click;
+
+            Prepare(NewSeed(), true);
             _state = State.Title;
-            _hud.Say(_settings.GameName,
-                "Swipe left or right to change lanes\nand to turn at arrows.\nSwipe up to jump, down to slide.\nSparks charge the bolt. When it is\nfull, jump to glide!\n\nTap to run", false);
+            _hud.ShowTitle(_settings.GameName.ToUpperInvariant());
 
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-autoplay") >= 0) StartDemo();
+            _startUpMs = (Time.realtimeSinceStartup - from) * 1000f;
             StartCheck();
         }
 
@@ -92,14 +104,19 @@ namespace Runner.Game
             return (ulong)DateTime.UtcNow.Ticks;
         }
 
-        private void Prepare(ulong seed)
+        private void Prepare(ulong seed, bool title = false)
         {
             _run = new Run(seed, _settings);
             _pilot = null;
             _endWords = null;
-            _courseView.Begin(_run.Course);
-            _runnerView.Begin();
-            _runnerView.Draw(_run, 1f, 1f);
+            _effects.Clear();
+            _sounds.Begin();
+            _endScene = 0;
+            _courseView.Begin(_run.Course, seed);
+            _runnerView.Begin(title);
+            Scenery(0f);
+            if (title) _runnerView.DrawTitle(0f);
+            else _runnerView.Draw(_run, 1f, 1f);
             _unspent = 0f;
             _hud.Score(0);
             _hud.Danger(0f);
@@ -108,9 +125,20 @@ namespace Runner.Game
 
         private void StartRunning()
         {
-            _hud.Say("", "", true);
+            _hud.ShowRun();
+            _hud.Charge(0f);
             _state = State.Running;
         }
+
+        private void Resume()
+        {
+            _hud.ShowRun();
+            _sounds.Pause(false);
+            _state = State.Running;
+        }
+
+        /// <summary>A tap that was not meant for a button.</summary>
+        private bool Tapped() { return _swipes.Tapped && !_hud.Tap(_swipes.TapAt); }
 
         /// <summary>Lets the simulated player run a fixed course, for checking the game without hands.</summary>
         private void StartDemo()
@@ -128,33 +156,65 @@ namespace Runner.Game
             Advance(Time.unscaledDeltaTime);
         }
 
+        /// <summary>Everything that moves whether or not the runner does.</summary>
+        private void Scenery(float dt)
+        {
+            _effects.Begin(dt);
+            _sky.Animate(_runnerView.CameraYaw, dt, Choices.Calm);
+            _courseView.Animate(_run.PositionMm / 1000.0, Time.unscaledTime, dt);
+        }
+
         private void Advance(float dt)
         {
+            if (_state != State.Paused) Scenery(dt);
+            _hud.Animate(dt);
+            Listen(dt);
             switch (_state)
             {
                 case State.Title:
+                    _runnerView.DrawTitle(dt);
+                    if (Tapped()) { _sounds.Play("start"); StartRunning(); }
+                    break;
                 case State.Paused:
-                    if (_swipes.Tapped) StartRunning();
+                    if (Tapped()) Resume();
                     break;
                 case State.Running:
                     AdvanceRun(dt);
                     break;
                 case State.Ended:
                     _sinceEnd += dt;
+                    HearEnding();
                     if (_endWords != null && _sinceEnd > WordsDelayAfterEnd)
                     {
-                        _hud.Say(_run.Score + " m", _endWords, false, true);
+                        _hud.ShowEnd(_run.Score, Reason(_run.End), _endWords, _record ? "New best!" : "Best: " + _best + " m", _record);
                         _endWords = null;
                     }
                     _runnerView.Draw(_run, 1f, dt);
-                    _courseView.Animate(_run.PositionMm / 1000.0, Time.unscaledTime, dt);
-                    if (_swipes.Tapped && _sinceEnd > TapDelayAfterEnd)
+                    if (_sinceEnd > TapDelayAfterEnd && Tapped())
                     {
                         Prepare(NewSeed());
                         StartRunning();
                     }
                     break;
             }
+        }
+
+        /// <summary>Sets how loud each layer of music and the bolt should be right now.</summary>
+        private void Listen(float dt)
+        {
+            bool running = _state == State.Running;
+            float danger = running ? Mathf.Max(_run.StumbleStepsLeft / (float)_settings.StumbleSteps, 1f - _run.StepNumber / 240f) : 0f;
+            float speed = Mathf.InverseLerp(_settings.StartSpeed, _settings.TopSpeed, _run.SpeedMmPerSec);
+            _sounds.Mix(running ? 1f : _state == State.Ended ? 0.45f : 0.75f, danger > 0f ? 0.55f + 0.45f * danger : 0f, running && _run.Gliding ? 1f : 0f,
+                running ? RunnerView.ChargeShown(_run, _settings) : -1f, running ? 0.3f + speed : 0f, dt);
+        }
+
+        /// <summary>The cloud takes its bolt back, laughs, and only then is a new record celebrated.</summary>
+        private void HearEnding()
+        {
+            if (_endScene == 0 && _sinceEnd > 0.35f) { _endScene = 1; _sounds.Play("snatch", 0.9f); }
+            if (_endScene == 1 && _sinceEnd > 0.8f) { _endScene = 2; _sounds.Play("gloat"); }
+            if (_endScene == 2 && _record && _sinceEnd > 1.9f) { _endScene = 3; _sounds.Play("best", 0.8f); Phone.Vibrate(Tap.Success); }
         }
 
         private void AdvanceRun(float dt)
@@ -170,14 +230,14 @@ namespace Runner.Game
                 _run.Step();
                 _runnerView.Stepped(_run);
                 React(_run.Events);
+                _sounds.React(_run.Events);
             }
 
             _courseView.Show(_run.PositionMm / 1000.0);
-            _courseView.Animate(_run.PositionMm / 1000.0, Time.unscaledTime, dt);
-            _hud.Animate(dt);
             if (_run.BoltIsFull && !_hud.Popping) _hud.Pop("Jump to glide!", 1f);
             _hud.Charge(RunnerView.ChargeShown(_run, _settings));
             _runnerView.Draw(_run, Mathf.Clamp01(_unspent / StepTime), dt);
+            if (_runnerView.FootDown) { _runnerView.FootDown = false; _sounds.Footstep(_run.SpeedMmPerSec / 1000f); }
             _hud.Score(_run.Score);
             _hud.Danger(_run.StumbleStepsLeft / (float)_settings.StumbleSteps);
 
@@ -202,6 +262,7 @@ namespace Runner.Game
         private void FinishRun()
         {
             _state = State.Ended;
+            _sounds.Ended(_run.End);
             _sinceEnd = 0f;
             bool record = _pilot == null && _run.Score > _best;
             if (record)
@@ -213,7 +274,8 @@ namespace Runner.Game
             _hud.Danger(0f);
             _hud.Charge(-1f);
             _hud.Pop("", 0f);
-            _endWords = Reason(_run.End) + "\n" + CloudName + ": " + Taunt(_run) + "\n" + (record ? "New best!" : "Best: " + _best + " m") + "\n\nTap to run again";
+            _record = record;
+            _endWords = CloudName + ": " + Taunt(_run);
         }
 
         private static string Reason(RunEnd end)
@@ -245,7 +307,8 @@ namespace Runner.Game
         {
             if (!paused || _state != State.Running) return;
             _state = State.Paused;
-            _hud.Say("Paused", "Tap to carry on", true);
+            _hud.ShowPause();
+            _sounds.Pause(true);
         }
 
         /// <summary>Frames per second and slowest frame, refreshed once a second.</summary>
@@ -255,7 +318,7 @@ namespace Runner.Game
             _frameTime += Time.unscaledDeltaTime;
             _worstFrame = Mathf.Max(_worstFrame, Time.unscaledDeltaTime);
             if (_frameTime < 1f) return;
-            _hud.Readout("Step 2 test build    " + Mathf.RoundToInt(_frames / _frameTime) + " fps    slowest "
+            _hud.Readout("Step 4 test build    " + Mathf.RoundToInt(_frames / _frameTime) + " fps    slowest "
                 + Mathf.RoundToInt(_worstFrame * 1000f) + " ms    " + (_run.SpeedMmPerSec / 1000f).ToString("0.0") + " m/s");
             _frames = 0;
             _frameTime = 0f;

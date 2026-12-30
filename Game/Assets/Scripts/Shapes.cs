@@ -3,136 +3,102 @@ using UnityEngine;
 
 namespace Runner.Game
 {
-    /// <summary>Plain coloured shapes, reused instead of created and destroyed.</summary>
+    /// <summary>The colours, the one material, and models that are reused instead of created and destroyed.</summary>
     public sealed class Shapes
     {
-        // Hazard colours differ in brightness as well as hue, so they stay
-        // distinct with every common type of colour blindness.
-        public static readonly Color Sky = Rgb(0x2A, 0x1B, 0x4D);
-        public static readonly Color Floor = Rgb(0x5A, 0x4A, 0x86);
-        public static readonly Color Cliff = Rgb(0x3A, 0x2C, 0x5F);
-        public static readonly Color Stripe = Rgb(0x73, 0x62, 0xA3);
-        public static readonly Color Lamp = Rgb(0xFF, 0xC9, 0x7A);
-        public static readonly Color Edge = Rgb(0xFF, 0xFF, 0xFF);
-        public static readonly Color Low = Rgb(0xF5, 0xE6, 0x42);
-        public static readonly Color High = Rgb(0x5B, 0xC4, 0xF5);
-        public static readonly Color Block = Rgb(0xE8, 0x5D, 0x0C);
-        public static readonly Color Sign = Rgb(0xFF, 0xFF, 0xFF);
-        public static readonly Color CornerFloor = Rgb(0x2F, 0x8F, 0x83);
-        public static readonly Color Hero = Rgb(0xF2, 0xF0, 0xFF);
+        // Sky and haze.
+        public static readonly Color Zenith = Rgb(0x15, 0x0B, 0x33);
+        public static readonly Color Sky = Rgb(0x35, 0x1F, 0x66);
+        public static readonly Color Horizon = Rgb(0x8A, 0x4B, 0x93);
+        public static readonly Color Deep = Rgb(0x33, 0x1F, 0x5C);
+
+        // The path is quiet, so that hazards are not.
+        public static readonly Color Paving = Rgb(0x6E, 0x62, 0x98);
+        public static readonly Color Grout = Rgb(0x36, 0x2A, 0x5C);
+        public static readonly Color Plaza = Rgb(0xC9, 0xBE, 0xDC);
+        public static readonly Color Grass = Rgb(0x38, 0x78, 0x72);
+        public static readonly Color Rock = Rgb(0x6A, 0x54, 0x92);
+        public static readonly Color Edge = Rgb(0xFF, 0xF8, 0xEC);
+        public static readonly Color Wood = Rgb(0xA8, 0x76, 0x4E);
+        public static readonly Color DarkWood = Rgb(0x5C, 0x3D, 0x3F);
+        public static readonly Color Warm = Rgb(0xFF, 0xB8, 0x5C);
+        public static readonly Color Ink = Rgb(0x23, 0x15, 0x3D);
+
+        // Hazard colours differ in brightness as well as hue, and each kind has its
+        // own outline and marks, so they stay distinct with every type of colour blindness.
+        public static readonly Color Low = Rgb(0xFF, 0xE9, 0x3B);
+        public static readonly Color High = Rgb(0x6F, 0xD0, 0xFF);
+        public static readonly Color Block = Rgb(0xF0, 0x5F, 0x1E);
+
         public static readonly Color Bolt = Rgb(0xFF, 0xC4, 0x1F);
-        public static readonly Color DullBolt = Rgb(0xB9, 0x8A, 0x2E);
+        public static readonly Color DullBolt = Rgb(0xD0, 0x98, 0x2C);
         public static readonly Color FullBolt = Rgb(0xFF, 0xF2, 0x9A);
         public static readonly Color Spark = Rgb(0xFF, 0xD8, 0x4A);
         public static readonly Color Ring = Rgb(0x7D, 0xF5, 0xC8);
-        public static readonly Color Bridge = Rgb(0xB0, 0x86, 0x5C);
-        public static readonly Color Wing = Rgb(0xFF, 0x8F, 0xB8);
         public static readonly Color Cloud = Rgb(0xA9, 0xA4, 0xBE);
 
-        private const int SpareBoxes = 400;
+        private const int Spares = 260;
 
         private readonly Shader _shader;
-        private readonly Mesh[] _meshes = new Mesh[3];
-        private readonly Dictionary<Color, Material> _materials = new Dictionary<Color, Material>();
-        private readonly Stack<GameObject> _spareBoxes = new Stack<GameObject>();
+        private readonly Material _paint;
+        private readonly Stack<GameObject> _spare = new Stack<GameObject>();
         private readonly Transform _root;
 
-        // Never read. iPhone builds drop engine parts that no code mentions, and
-        // CreatePrimitive needs these three to make its shapes.
-        private BoxCollider KeepBox { get; set; }
-        private SphereCollider KeepSphere { get; set; }
-        private CapsuleCollider KeepCapsule { get; set; }
+        public readonly Models Models;
 
         public Shapes(Transform root)
         {
             _root = root;
-            _shader = Resources.Load<Shader>("Flat");
-            _meshes[0] = MeshOf(PrimitiveType.Cube);
-            _meshes[1] = MeshOf(PrimitiveType.Sphere);
-            _meshes[2] = MeshOf(PrimitiveType.Capsule);
-            // Made up front, so the first glide does not have to create its rings in one go.
-            for (int i = 0; i < SpareBoxes; i++) ReturnBox(Make(0, Ring, _root));
-            Shader.SetGlobalColor("_RunnerSky", Sky);
-            Shader.SetGlobalVector("_RunnerHaze", new Vector4(70f, 145f, 0f, 0f));
+            _shader = Resources.Load<Shader>("Painted");
+            _paint = new Material(_shader) { enableInstancing = true };
+            Models = new Models();
+            // Made up front, so nothing has to be created in the middle of a run.
+            for (int i = 0; i < Spares; i++) Return(Make(null, _root, _paint));
         }
 
         private static Color Rgb(int r, int g, int b) { return new Color(r / 255f, g / 255f, b / 255f, 1f); }
 
-        private static Mesh MeshOf(PrimitiveType type)
-        {
-            GameObject temp = GameObject.CreatePrimitive(type);
-            Mesh mesh = temp.GetComponent<MeshFilter>().sharedMesh;
-            Object.Destroy(temp);
-            return mesh;
-        }
-
-        private Material MaterialFor(Color color)
-        {
-            Material material;
-            if (!_materials.TryGetValue(color, out material))
-            {
-                material = new Material(_shader);
-                material.color = color;
-                material.enableInstancing = true;
-                _materials.Add(color, material);
-            }
-            return material;
-        }
-
         /// <summary>A material of its own, for something that changes colour while playing.</summary>
-        public Material OwnMaterial(Color color)
-        {
-            var material = new Material(_shader);
-            material.color = color;
-            return material;
-        }
+        public Material OwnMaterial() { return new Material(_shader); }
 
-        private GameObject Make(int mesh, Color color, Transform parent)
+        private static GameObject Make(Mesh mesh, Transform parent, Material material)
         {
-            var go = new GameObject("shape");
+            var go = new GameObject(mesh == null ? "spare" : mesh.name);
             go.transform.SetParent(parent, false);
-            go.AddComponent<MeshFilter>().sharedMesh = _meshes[mesh];
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = go.AddComponent<MeshRenderer>();
-            r.sharedMaterial = MaterialFor(color);
+            r.sharedMaterial = material;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             r.receiveShadows = false;
+            r.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+            r.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
             return go;
         }
 
         /// <summary>A permanent part of a character.</summary>
-        public Transform Part(PrimitiveType type, Color color, Transform parent, Vector3 position, Vector3 scale)
+        public Transform Part(Mesh mesh, Transform parent, Vector3 position, Material own = null)
         {
-            int mesh = type == PrimitiveType.Sphere ? 1 : type == PrimitiveType.Capsule ? 2 : 0;
-            Transform t = Make(mesh, color, parent).transform;
+            Transform t = Make(mesh, parent, own ?? _paint).transform;
             t.localPosition = position;
-            t.localScale = scale;
             return t;
         }
 
-        /// <summary>A reusable box for the course.</summary>
-        public GameObject TakeBox(Color color, Vector3 position, Quaternion rotation, Vector3 size)
+        /// <summary>A reusable piece of the course or the scenery.</summary>
+        public GameObject Take(Mesh mesh, Vector3 position, Quaternion rotation, Vector3 size)
         {
-            GameObject go;
-            if (_spareBoxes.Count > 0)
-            {
-                go = _spareBoxes.Pop();
-                go.GetComponent<MeshRenderer>().sharedMaterial = MaterialFor(color);
-                go.SetActive(true);
-            }
-            else
-            {
-                go = Make(0, color, _root);
-            }
+            GameObject go = _spare.Count > 0 ? _spare.Pop() : Make(null, _root, _paint);
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
             go.transform.localPosition = position;
             go.transform.localRotation = rotation;
             go.transform.localScale = size;
+            go.SetActive(true);
             return go;
         }
 
-        public void ReturnBox(GameObject go)
+        public void Return(GameObject go)
         {
             go.SetActive(false);
-            _spareBoxes.Push(go);
+            _spare.Push(go);
         }
     }
 }
