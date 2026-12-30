@@ -26,7 +26,9 @@ namespace Runner.Game
         private float _cameraYaw, _cameraYawSpeed, _cameraSide, _cameraSideSpeed;
         // Lane changes are drawn as one smooth sweep, easing in and out, from wherever the thief is.
         private float _laneFrom, _laneFromSpeed, _laneTo, _laneTime = 1f, _sideSpeed;
-        private const float Sweep = 0.19f;
+        private const float Sweep = 0.23f;
+        private float _cross, _crossSpeed;          // turning towards the new lane
+        private float _lift, _liftSpeed;            // how high the camera follows a jump
         private float _bank, _bankSpeed;            // leaning into corners and lane changes
         private float _face, _faceSpeed;            // where the thief looks, softened at the ends of a bend
         private float _dip, _dipSpeed;              // the camera gives a little on landing
@@ -116,7 +118,7 @@ namespace Runner.Game
             _toSide = _fromHeight = _toHeight = 0f;
             _cameraYaw = _cameraYawSpeed = _cameraSide = _cameraSideSpeed = 0f;
             _title = title ? 1f : 0f;
-            _laneFrom = _laneTo = _laneFromSpeed = _sideSpeed = _bank = _bankSpeed = _face = _faceSpeed = _dip = _dipSpeed = _tilt = _tiltSpeed = _wide = _wideSpeed = 0f;
+            _laneFrom = _laneTo = _laneFromSpeed = _sideSpeed = _bank = _bankSpeed = _face = _faceSpeed = _dip = _dipSpeed = _tilt = _tiltSpeed = _wide = _wideSpeed = _cross = _crossSpeed = _lift = _liftSpeed = 0f;
             _laneTime = 1f;
             _shake = 0f;
             _turnWasReady = false;
@@ -237,13 +239,14 @@ namespace Runner.Game
             float before = _face;
             if (dt > 0f) _face = Mathf.SmoothDampAngle(_face, ahead, ref _faceSpeed, 0.075f, Mathf.Infinity, dt);
             float turning = dt > 0f ? Mathf.DeltaAngle(before, _face) / dt : 0f;
-            float into = Mathf.Clamp(_sideSpeed * 1.15f, -20f, 20f);
-            _hero.localRotation = Quaternion.Euler(0f, _face + (run.Gliding ? 0.4f : 1f) * into, 0f);
+            if (dt > 0f) _cross = Mathf.SmoothDamp(_cross, 26f * _sideSpeed / (9f + Mathf.Abs(_sideSpeed)), ref _crossSpeed, 0.035f, Mathf.Infinity, dt);
+            _hero.localRotation = Quaternion.Euler(0f, _face + (run.Gliding ? 0.4f : 1f) * _cross, 0f);
             _yaw = yaw;
 
             // Lean into lane changes, wobble after a stumble.
-            float lean = Mathf.Clamp(_sideSpeed * 1.0f + turning * 0.075f, -20f, 20f);
-            if (dt > 0f) _bank = Mathf.SmoothDamp(_bank, -lean, ref _bankSpeed, 0.06f, Mathf.Infinity, dt);
+            float lean = _sideSpeed + turning * 0.075f;
+            lean = 27f * lean / (11f + Mathf.Abs(lean));        // never quite reaches its limit, so it never sticks there
+            if (dt > 0f) _bank = Mathf.SmoothDamp(_bank, -lean, ref _bankSpeed, 0.045f, Mathf.Infinity, dt);
             _roll = _bank;
             _figure.Drift = _sideSpeed + turning * 0.035f;
             _wobble = Mathf.MoveTowards(_wobble, 0f, dt * 1.6f);
@@ -253,8 +256,10 @@ namespace Runner.Game
             _figure.Body.localRotation = Quaternion.Euler(open * 26f, 0f, _roll + stagger);
 
             HeroView.Act act = run.Gliding ? HeroView.Act.Glide : run.Sliding ? HeroView.Act.Slide
-                : run.InAir ? (_toHeight >= _fromHeight ? HeroView.Act.Jump : HeroView.Act.Fall) : HeroView.Act.Run;
-            _figure.Move(act, (float)(metres - _lastMetres), speed, dt);
+                : run.InAir ? HeroView.Act.Jump : HeroView.Act.Run;
+            // "between" runs from the last step to this one, so the move is that much less far along.
+            float part = act == HeroView.Act.Jump ? (run.JumpTick - 1f + between) / _s.JumpSteps : act == HeroView.Act.Slide ? (run.SlideTick - 1f + between) / _s.SlideSteps : 0f;
+            _figure.Move(act, (float)(metres - _lastMetres), speed, dt, Mathf.Clamp01(part));
             _lastMetres = metres;
             _figure.Trail(-PathMap.Forward(yaw), speed, dt);
 
@@ -271,7 +276,7 @@ namespace Runner.Game
             _wing.localPosition = new Vector3(0f, 2.15f, 0.8f);
             _wing.localRotation = Quaternion.Euler(-27f, 0f, _roll * 1.2f + (Choices.Calm ? 0f : Mathf.Sin(Time.unscaledTime * 6f) * 2f));
 
-            _low = Mathf.MoveTowards(_low, run.Sliding ? 1f : 0f, dt * 9f);
+            _low = Mathf.MoveTowards(_low, run.Sliding ? 1f : 0f, dt * 12f);
             float charge = ChargeShown(run, _s);
             _bolt.Animate(charge, 0f, dt, Choices.Calm);
             Hold(_low);
@@ -290,10 +295,11 @@ namespace Runner.Game
         private float Across(float dt)
         {
             _laneTime += dt;
-            float t = Mathf.Clamp01(_laneTime / Sweep), t2 = t * t, t3 = t2 * t;
+            // Off quickly, then settling softly: fastest a third of the way through.
+            float t = Mathf.Clamp01(_laneTime / Sweep), rest = 1f - t, rest2 = rest * rest;
             float start = _laneFromSpeed * Sweep;
-            DrawnSide = (2f * t3 - 3f * t2 + 1f) * _laneFrom + (t3 - 2f * t2 + t) * start + (3f * t2 - 2f * t3) * _laneTo;
-            _sideSpeed = ((6f * t2 - 6f * t) * (_laneFrom - _laneTo) + (3f * t2 - 4f * t + 1f) * start) / Sweep;
+            DrawnSide = _laneTo + (_laneFrom - _laneTo) * rest2 * rest * (1f + 3f * t) + start * t * rest2 * rest;
+            _sideSpeed = ((_laneTo - _laneFrom) * 12f * t * rest2 + start * rest2 * (1f - 4f * t)) / Sweep;
             return DrawnSide;
         }
 
@@ -368,7 +374,7 @@ namespace Runner.Game
         {
             dt = Mathf.Max(dt, 0.0001f);     // smoothing divides by it
             _cameraYaw = Mathf.SmoothDampAngle(_cameraYaw, yaw, ref _cameraYawSpeed, 0.09f, Mathf.Infinity, dt);
-            _cameraSide = Mathf.SmoothDamp(_cameraSide, side, ref _cameraSideSpeed, 0.13f, Mathf.Infinity, dt);
+            _cameraSide = Mathf.SmoothDamp(_cameraSide, side, ref _cameraSideSpeed, 0.075f, Mathf.Infinity, dt);
 
             // Little answers to what the thief does: a dip on landing, a slight roll, a wider view at speed.
             int steps = Mathf.Clamp(Mathf.CeilToInt(dt / 0.009f), 1, 12);
@@ -385,7 +391,8 @@ namespace Runner.Game
             // Follow most, not all, of a lane change, and little of a jump.
             Vector3 focus = position - PathMap.Right(yaw) * side + PathMap.Right(_cameraYaw) * (Mathf.Lerp(_cameraSide * 0.74f, side, Ease(_title)));
             float air = Mathf.SmoothStep(0f, 1f, _glide), title = Ease(_title);
-            focus.y = Mathf.Max(0f, position.y) * Mathf.Lerp(0.25f, 0.9f, air);
+            _lift = Mathf.SmoothDamp(_lift, Mathf.Max(0f, position.y) * Mathf.Lerp(0.36f, 0.9f, air), ref _liftSpeed, 0.05f, Mathf.Infinity, dt);
+            focus.y = _lift;
 
             // On the title screen the camera is in front, low and close. It swings round when the run starts.
             float orbit = _cameraYaw + 196f * title;

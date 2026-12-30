@@ -104,6 +104,10 @@ namespace Runner.Rules
         public int GlideTick { get { return _glideTick; } }
         public bool BoltIsFull { get { return Charge >= _s.FullCharge; } }
         public bool Sliding { get { return _slideTick >= 0; } }
+
+        /// <summary>Steps into the jump or slide that is under way, or -1.</summary>
+        public int JumpTick { get { return _jumpTick; } }
+        public int SlideTick { get { return _slideTick; } }
         public int StepsPastEdge { get { return _stepsPastEdge; } }
         public int SpeedMmPerSec { get { return _s.SpeedAt(PositionMm); } }
         public int NextRowIndex { get { return _rowCursor; } }

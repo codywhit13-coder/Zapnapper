@@ -9,7 +9,7 @@ namespace Runner.Game
     /// </summary>
     public sealed class HeroView
     {
-        public enum Act { Idle, Run, Jump, Fall, Slide, Glide, Tumble, Sit, Tug }
+        public enum Act { Idle, Run, Jump, Slide, Glide, Tumble, Sit, Tug }
 
         // One number per joint. Limbs: degrees swung forwards. Knees and elbows: degrees bent.
         private const int Hip = 0, Lean = 1, Twist = 2, ThighL = 3, KneeL = 4, ThighR = 5, KneeR = 6, ArmL = 7, ElbowL = 8,
@@ -141,7 +141,7 @@ namespace Runner.Game
         public void Begin()
         {
             _act = Act.Run;
-            _since = _stride = _sink = _sinkSpeed = _tailSpeed = _tailSide = _tailSideSpeed = Drift = 0f;
+            _since = _stride = _sink = _sinkSpeed = _tailSpeed = _tailSide = _tailSideSpeed = Drift = _cut = _cutSpeed = _part = 0f;
             Set(Act.Run, 0f);
             for (int i = 0; i < Joints; i++) { _pose[i] = _was[i] = _goal[i]; _rest[i] = _restSpeed[i] = 0f; }
             _tail = _pose[Cape];
@@ -155,8 +155,10 @@ namespace Runner.Game
         public void Land(float hard) { _sinkSpeed -= hard; }
 
         /// <summary>Follows the move that is happening now.</summary>
-        public void Move(Act act, float metres, float speed, float dt)
+        /// <param name="part">How far through a jump or slide, 0 to 1.</param>
+        public void Move(Act act, float metres, float speed, float dt, float part = 0f)
         {
+            _part = part;
             _time += dt;
             _since += dt;
             // Longer steps at higher speed, as a real runner does.
@@ -181,13 +183,17 @@ namespace Runner.Game
             for (int i = 0; i < steps; i++)
             {
                 Spring(ref _sink, ref _sinkSpeed, 0f, 17f, 0.72f, h);
+                Spring(ref _cut, ref _cutSpeed, Drift / (6f + Mathf.Abs(Drift)), 26f, 0.62f, h);
                 Spring(ref _tail, ref _tailSpeed, _pose[Cape], 13f, 0.42f, h);
                 Spring(ref _tailSide, ref _tailSideSpeed, Mathf.Clamp(Drift * 1.7f, -30f, 30f), 11f, 0.42f, h);
             }
             Apply();
         }
 
-        private float _lastTime;
+        private float _lastTime, _part;
+
+        // Sideways steps: which way and how hard the thief is cutting across, -1 to 1.
+        private float _cut, _cutSpeed;
 
         private static void Spring(ref float at, ref float speed, float to, float quick, float damp, float dt)
         {
@@ -199,10 +205,9 @@ namespace Runner.Game
         {
             switch (act)
             {
-                case Act.Jump: return 24f;
-                case Act.Slide: return 22f;
-                case Act.Fall: return 15f;
-                case Act.Run: return 19f;
+                case Act.Jump: return 30f;
+                case Act.Slide: return 32f;
+                case Act.Run: return 21f;
                 case Act.Glide: return 9f;
                 case Act.Idle: return 8f;
                 default: return 18f;
@@ -214,8 +219,8 @@ namespace Runner.Game
         {
             if (act == Act.Jump || act == Act.Glide) _rightLeads = _pose[ThighR] > _pose[ThighL];
             // Come down running, on the leg that was reaching for the ground.
-            if (act == Act.Run && (_act == Act.Fall || _act == Act.Jump || _act == Act.Glide)) _stride = _rightLeads ? 0.5f : 0f;
-            else if (act == Act.Run && _act == Act.Slide) _stride = 0.36f;
+            if (act == Act.Run && (_act == Act.Jump || _act == Act.Glide)) _stride = _rightLeads ? 0.5f : 0f;
+            else if (act == Act.Run && _act == Act.Slide) _stride = 0.70f;
             _act = act;
             _since = 0f;
             Set(act, speed);
@@ -247,6 +252,31 @@ namespace Runner.Game
             return (2f * t3 - 3f * t2 + 1f) * v[i] + (t3 - 2f * t2 + t) * m0 + (3f * t2 - 2f * t3) * v[j] + (t3 - t2) * m1;
         }
 
+        // The jump, from push-off (0) to touching down (1). It ends in the pose in which a running stride begins.
+        private static readonly float[] JumpAt = { 0f, 0.14f, 0.34f, 0.56f, 0.80f, 1f };
+        private static readonly float[] JumpHip = { 0.84f, 0.98f, 0.98f, 0.97f, 0.95f, 0.89f };
+        private static readonly float[] JumpLean = { 21f, 9f, 17f, 25f, 20f, 15f };
+        private static readonly float[] LeadThigh = { 52f, 86f, 92f, 80f, 48f, 27f };
+        private static readonly float[] LeadKnee = { 94f, 92f, 62f, 34f, 14f, 20f };
+        private static readonly float[] TrailThigh = { -18f, -38f, -20f, 4f, 6f, 8f };
+        private static readonly float[] TrailKnee = { 24f, 10f, 62f, 104f, 108f, 98f };
+        private static readonly float[] ArmAhead = { -10f, 48f, 62f, 54f, 30f, 7f };
+        private static readonly float[] ElbowAhead = { 80f, 70f, 52f, 48f, 66f, 82f };
+        private static readonly float[] ArmBehind = { 10f, -34f, -50f, -44f, -28f, -14f };
+        private static readonly float[] ElbowBehind = { 84f, 62f, 44f, 42f, 60f, 80f };
+
+        /// <summary>A smooth curve through the points, from the first to the last.</summary>
+        private static float Along(float[] at, float[] v, float p)
+        {
+            int n = at.Length, i = 0;
+            p = Mathf.Clamp(p, at[0], at[n - 1]);
+            while (i < n - 2 && p > at[i + 1]) i++;
+            float wide = at[i + 1] - at[i], t = (p - at[i]) / wide, t2 = t * t, t3 = t2 * t;
+            float m0 = i > 0 ? (v[i + 1] - v[i - 1]) / (at[i + 1] - at[i - 1]) * wide : v[1] - v[0];
+            float m1 = i + 2 < n ? (v[i + 2] - v[i]) / (at[i + 2] - at[i]) * wide : v[n - 1] - v[n - 2];
+            return (2f * t3 - 3f * t2 + 1f) * v[i] + (t3 - 2f * t2 + t) * m0 + (3f * t2 - 2f * t3) * v[i + 1] + (t3 - t2) * m1;
+        }
+
         private static float Soft(float from, float to, float at) { return Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(from, to, at)); }
 
         private void Pose(float hip, float lean, float thighL, float kneeL, float thighR, float kneeR, float armL, float elbowL, float outL, float nod, float cape)
@@ -255,7 +285,7 @@ namespace Runner.Game
             _goal[ThighL] = thighL; _goal[KneeL] = kneeL; _goal[ThighR] = thighR; _goal[KneeR] = kneeR;
             _goal[ArmL] = armL; _goal[ElbowL] = elbowL; _goal[OutL] = outL;
             // The right arm keeps hold of the bolt.
-            _goal[ArmR] = 30f; _goal[ElbowR] = 72f; _goal[OutR] = 52f;
+            _goal[ArmR] = 30f; _goal[ElbowR] = 72f; _goal[OutR] = 38f;
             _goal[Nod] = nod; _goal[Turn] = 0f; _goal[Cape] = cape;
             _goal[Swing] = _goal[Sway] = 0f;
         }
@@ -289,22 +319,28 @@ namespace Runner.Game
                     _goal[ArmR] = 30f + 13f * apart; _goal[ElbowR] = 74f + 9f * apart;
                     break;
                 case Act.Jump:
-                    // Drive one knee up, push off the other leg, then tuck.
-                    float tuck = Soft(0.06f, 0.30f, u);
-                    Pose(0.97f, Mathf.Lerp(12f, 5f, tuck), Mathf.Lerp(80f, 72f, tuck), Mathf.Lerp(78f, 100f, tuck), Mathf.Lerp(-34f, 20f, tuck), Mathf.Lerp(12f, 78f, tuck),
-                        Mathf.Lerp(130f, 108f, tuck), 34f, 30f, -4f, 20f);
+                    // One flowing hurdle that follows the jump itself: push off, lead knee up and out over the
+                    // obstacle, trailing foot folded behind, then the lead foot reaches down into the next stride.
+                    float p = _part;
+                    Pose(Along(JumpAt, JumpHip, p), Along(JumpAt, JumpLean, p), Along(JumpAt, LeadThigh, p), Along(JumpAt, LeadKnee, p), Along(JumpAt, TrailThigh, p), Along(JumpAt, TrailKnee, p),
+                        Along(JumpAt, _rightLeads ? ArmAhead : ArmBehind, p), Along(JumpAt, _rightLeads ? ElbowAhead : ElbowBehind, p), 14f + 20f * Mathf.Sin(p * Mathf.PI),
+                        -5f + 9f * p, Mathf.Lerp(16f, 78f, Soft(0.15f, 0.85f, p)));
                     if (_rightLeads) SwapLegs();
-                    _goal[Twist] = _rightLeads ? 8f : -8f;
-                    break;
-                case Act.Fall:
-                    // Reach for the ground.
-                    float reach = Soft(0.08f, 0.33f, u);
-                    Pose(0.95f, Mathf.Lerp(5f, 13f, reach), Mathf.Lerp(66f, 32f, reach), Mathf.Lerp(88f, 20f, reach), Mathf.Lerp(20f, -8f, reach), Mathf.Lerp(76f, 52f, reach),
-                        Mathf.Lerp(104f, 52f, reach), 30f, Mathf.Lerp(40f, 58f, reach), 9f, 88f);
-                    if (_rightLeads) SwapLegs();
+                    float over = Mathf.Sin(p * Mathf.PI);
+                    _goal[Twist] = (_rightLeads ? 12f : -12f) * over;
+                    _goal[Swing] = (_rightLeads ? -7f : 7f) * over;
+                    _goal[ArmR] = 32f + 22f * over; _goal[ElbowR] = 72f - 14f * over; _goal[OutR] = 38f + 10f * over;
                     break;
                 case Act.Slide:
-                    Pose(0.27f, -52f, 88f, 12f, 66f, 78f, -62f, 18f, 32f, 42f, 8f);
+                    // Down on one hip, lead leg out in front, the other folded under, a hand trailing on the stones.
+                    // The last part gathers the feet, so that the first stride comes out of it by itself. The head stays
+                    // below 1.25 m until the slide is over, because there may still be a sheet above it.
+                    float up = Soft(0.72f, 1f, _part), shiver = Choices.Calm ? 0f : Mathf.Sin(t * 31f) * (1f - up);
+                    Pose(Mathf.Lerp(0.235f, 0.40f, up) + 0.006f * shiver, Mathf.Lerp(-40f, 14f, up) + 3f * Mathf.Sin(u * 7f) * (1f - up), Mathf.Lerp(84f, 88f, up) + 1.5f * shiver, Mathf.Lerp(7f, 110f, up),
+                        Mathf.Lerp(66f, 22f, up), Mathf.Lerp(104f, 108f, up), Mathf.Lerp(-58f, -20f, up), Mathf.Lerp(16f, 70f, up) + 2f * shiver, Mathf.Lerp(38f, 14f, up),
+                        Mathf.Lerp(30f, -4f, up), Mathf.Lerp(96f, 44f, up));
+                    _goal[Swing] = 20f * (1f - up); _goal[Twist] = -12f * (1f - up); _goal[Sway] = -7f * (1f - up);
+                    _goal[ArmR] = Mathf.Lerp(48f, 30f, up); _goal[ElbowR] = Mathf.Lerp(46f, 74f, up);
                     break;
                 case Act.Glide:
                     float kick = Mathf.Sin(t * 5f) * 9f;
@@ -336,15 +372,18 @@ namespace Runner.Game
         private void Apply()
         {
             float sink = Mathf.Clamp(-_sink, 0f, 0.22f), thigh = sink * 230f, knee = sink * 470f;
-            _hips.localPosition = new Vector3(0f, _pose[Hip] + _sink, 0f);
+            // Crossing lanes: a bound to the side. The leading leg reaches for the new lane, the other pushes away
+            // from the old one, the chest turns with it, and the head stays level.
+            float cut = Mathf.Clamp(_cut, -1f, 1f), hard = Mathf.Abs(cut), right = Mathf.Max(0f, cut), left = Mathf.Max(0f, -cut);
+            _hips.localPosition = new Vector3(0f, _pose[Hip] + _sink + 0.035f * hard, 0f);
             _hips.localRotation = Quaternion.Euler(0f, _pose[Swing], _pose[Sway]);
-            _torso.localRotation = Quaternion.Euler(_pose[Lean] + sink * 70f, _pose[Twist], -_pose[Sway] * 1.4f);
-            _head.localRotation = Quaternion.Euler(-_pose[Lean] * 0.55f + _pose[Nod] - sink * 45f, _pose[Turn] - _pose[Twist] - _pose[Swing], 0f);
-            _thigh[0].localRotation = Quaternion.Euler(-_pose[ThighL] - thigh, 0f, 0f);
-            _thigh[1].localRotation = Quaternion.Euler(-_pose[ThighR] - thigh, 0f, 0f);
+            _torso.localRotation = Quaternion.Euler(_pose[Lean] + sink * 70f, _pose[Twist] + 14f * cut, -_pose[Sway] * 1.4f + 5f * cut);
+            _head.localRotation = Quaternion.Euler(-_pose[Lean] * 0.55f + _pose[Nod] - sink * 45f, _pose[Turn] - _pose[Twist] - _pose[Swing] - 8f * cut, 9f * cut);
+            _thigh[0].localRotation = Quaternion.Euler(-_pose[ThighL] - thigh, 0f, -26f * left - 13f * right);
+            _thigh[1].localRotation = Quaternion.Euler(-_pose[ThighR] - thigh, 0f, 26f * right + 13f * left);
             _shin[0].localRotation = Quaternion.Euler(_pose[KneeL] + knee, 0f, 0f);
             _shin[1].localRotation = Quaternion.Euler(_pose[KneeR] + knee, 0f, 0f);
-            _arm[0].localRotation = Quaternion.Euler(-_pose[ArmL], 0f, -_pose[OutL]);
+            _arm[0].localRotation = Quaternion.Euler(-_pose[ArmL], 0f, -_pose[OutL] - 24f * hard);
             _arm[1].localRotation = Quaternion.Euler(-_pose[ArmR], 0f, _pose[OutR]);
             _fore[0].localRotation = Quaternion.Euler(-_pose[ElbowL], 0f, 0f);
             _fore[1].localRotation = Quaternion.Euler(-_pose[ElbowR], -18f, 0f);

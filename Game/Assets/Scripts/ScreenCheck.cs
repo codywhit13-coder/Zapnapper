@@ -78,6 +78,7 @@ namespace Runner.Game
             yield return Picture("01-title");
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-tune") >= 0) { Tune(); File.WriteAllText(Path.Combine(_folder, "tune.txt"), _report.ToString()); Application.Quit(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-motion") >= 0) { Motion(); File.WriteAllText(Path.Combine(_folder, "motion.txt"), _report.ToString()); Application.Quit(); yield break; }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-moves") >= 0) { yield return Moves(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-models") >= 0) { yield return CloseUps(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-film") >= 0) { yield return Film(); yield break; }
 
@@ -243,6 +244,38 @@ namespace Runner.Game
             limbList.Sort();
             _report.AppendLine(string.Format(CultureInfo.InvariantCulture, "motion over {0} frames: sideways jolt {1:0.0} m/s, drawn at most {2:0.00} m from the rules; limb jolt worst {3:0}, usual {4:0}, one in a hundred {5:0} degrees/s; camera turn jolt {6:0} degrees/s",
                 limbList.Count, jolt, off, limb, limbs / limbList.Count, limbList[limbList.Count * 99 / 100], look));
+        }
+
+        /// <summary>
+        /// With -moves: a lane change, a jump and a slide on the empty first stretch, a picture every other step,
+        /// as the player sees it (g-) and from the side (s-).
+        /// </summary>
+        private IEnumerator Moves()
+        {
+            _hud.ShowRun();
+            var moves = new[] { Swipe.Right, Swipe.Up, Swipe.Down };
+            for (int m = 0; m < moves.Length; m++)
+            {
+                var scene = new Scene { Seed = 11 };
+                scene.Extra.Add(new RecordedSwipe { Step = 70, Swipe = moves[m] });
+                Prepare(scene.Seed);
+                StartRunning();
+                for (int i = 0; i < 70; i++) MoveOn(scene);
+                int each = m == 0 ? 2 : 4;
+                for (int k = 0; k < 13; k++)
+                {
+                    string name = moves[m] + "-" + k.ToString("00");
+                    yield return Picture("g-" + name);
+                    Transform eye = _view.transform;
+                    Vector3 road = new Vector3(_heroShape.position.x, 0f, _heroShape.position.z);
+                    eye.position = road + new Vector3(m == 0 ? 0f : 5.2f, 1.7f, m == 0 ? 5.2f : 0.3f);
+                    eye.LookAt(road + Vector3.up * (m == 1 ? 1.75f : 1.0f));
+                    _view.fieldOfView = m == 1 ? 55f : 40f;
+                    yield return Picture("s-" + name);
+                    for (int i = 0; i < each; i++) MoveOn(scene);
+                }
+            }
+            Application.Quit();
         }
 
         /// <summary>With -models: the thief from all sides, the cloud in each mood, and houses from near by.</summary>
