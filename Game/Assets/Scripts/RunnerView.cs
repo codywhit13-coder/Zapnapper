@@ -327,6 +327,9 @@ namespace Runner.Game
         {
             float size = Mathf.Lerp(0.85f, 1.5f, height / 7f);
             _effects.Ground(new Vector3(at.x, 0.04f, at.z), wide ? 1f : size, new Color(0.02f, 0.025f, 0.035f), Mathf.Lerp(0.6f, 0.3f, height / 5f), false);
+            // Darkest right under the feet, and gone as soon as they leave the ground.
+            float touching = 1f - Mathf.Clamp01(height / 0.5f);
+            if (touching > 0f) _effects.Ground(new Vector3(at.x, 0.045f, at.z), 0.5f, new Color(0.01f, 0.012f, 0.018f), 0.6f * touching, false);
         }
 
         /// <summary>The bolt lights up its surroundings as it charges.</summary>
@@ -352,7 +355,7 @@ namespace Runner.Game
             _effects.Throw(ahead, -forward * 22f, 0.9f, 0.03f, new Color(0.35f, 0.40f, 0.48f, 0f), 0f, 0f, true);
         }
 
-        /// <summary>Bolt charge from 0 to 1. A glide drains it, ready for landing.</summary>
+        /// <summary>Bolt charge: 1 = full, more = held on to. A glide drains it, ready for landing.</summary>
         public static float ChargeShown(Run run, Settings settings)
         {
             if (run.Gliding) return 1f - run.GlideTick / (float)settings.GlideSteps;

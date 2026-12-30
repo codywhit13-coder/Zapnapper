@@ -73,12 +73,24 @@ SafeLaneEmptyStartPercent = 65
 SafeLaneEmptyTopPercent = 35
 OtherLaneEmptyStartPercent = 45
 OtherLaneEmptyTopPercent = 15
+# The course comes in waves: each builds up to a peak, then gives a short rest.
+WaveMetres = 800
+RestMetres = 110
+# How much emptier lanes are when a wave begins, and how much fuller at its peak.
+WaveSwingPercent = 10
+# During a rest: how often a lane beside the free one is empty, and how much further apart rows are.
+RestLaneEmptyPercent = 70
+RestSpacingPercent = 150
 
 # --- Bolt charge ---
 FullCharge = 100
 SparkCharge = 2
 NearMissCharge = 8
 PerfectTurnCharge = 10
+# Holding on to a full bolt instead of jumping makes the next glide's rings worth twice,
+# then three times as much. A stumble spills everything above FullCharge.
+DoubleRingsAt = 150
+TripleRingsAt = 200
 # A turn swiped within this long of the corner's edge, before or after, is perfect.
 PerfectTurnMs = 120
 # Swiping out of an obstacle's lane this shortly before it arrives is a near miss...
@@ -88,12 +100,21 @@ NearMissMoveMs = 170
 
 # --- Sparks (small pickups between obstacles) ---
 # How often the space before a row has a line of sparks.
-SparkLinePercent = 75
+SparkLinePercent = 50
 SparksInLine = 3
 SparkSpacingMm = 1800
 SparkReachMm = 1100
 # The last spark is at least this long before the next obstacle.
 SparkClearMs = 500
+# Some lines are storm sparks: worth more, but in a lane with something to jump or slide past,
+# and closer to it. Another lane is always free, so nobody has to take them.
+StormSparkPercent = 60
+StormSparkCharge = 6
+StormSparkClearMs = 350
+# Now and then a line is one big spark instead. After this many lines without one, the next is.
+BigSparkPercent = 3
+BigSparkAtLeastEvery = 40
+BigSparkCharge = 40
 
 # --- Glide ---
 GlideMs = 4000

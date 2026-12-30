@@ -63,6 +63,7 @@ Shader "Runner/Cloth"
                 half3 paint = Paint(i.color.rgb) * _Color.rgb * (0.70 + 0.60 * weave.r);
                 half smooth = i.color.a + smoothstep(0.42, 0.62, soaked) * 0.16 - (weave.r - 0.5) * 0.25;
                 half3 c = StormLight(paint, smooth, lerp(0.15, 0.85, saturate(smooth * 1.4)), n, v, i.world);
+                c += StormLamps(paint, n, i.world) * 0.9;
                 // Light from behind frays round the edge of wet wool.
                 half rim = 1 - saturate(dot(n, v));
                 c += unity_FogColor.rgb * (rim * rim * rim * (0.35 + 4.0 * paint));

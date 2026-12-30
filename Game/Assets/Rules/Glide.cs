@@ -23,6 +23,8 @@ namespace Runner.Rules
         /// <summary>No obstacle, gap or corner needs a swipe between landing and here.</summary>
         public long SafeUntilMm;
         public Ring[] Rings;
+        /// <summary>1, 2 or 3 times the usual metres for each ring.</summary>
+        public int RingWorth = 1;
 
         /// <summary>Plans a flight and sweeps its landing stretch clear.</summary>
         internal static Glide Launch(Settings s, Course course, ulong seed, int number, long position, int nextRow)

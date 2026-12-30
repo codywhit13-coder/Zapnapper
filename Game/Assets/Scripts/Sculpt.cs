@@ -22,7 +22,7 @@ namespace Runner.Game
         private float _slide;
 
         /// <summary>What a surface is made of. The numbers match "Stuff" in Painted.shader.</summary>
-        public enum Of { Plain, Stone, Boards, Slates, Plaster, Rock, Canvas, Planks, Cloth, Iron, Road, Boulder }
+        public enum Of { Plain, Stone, Boards, Slates, Plaster, Rock, Canvas, Planks, Cloth, Iron, Road, Boulder, Sail }
 
         /// <summary>Material of what comes next.</summary>
         public Sculpt Stuff(Of stuff) { _stuff = stuff; return this; }
@@ -207,6 +207,35 @@ namespace Runner.Game
             return this;
         }
 
+        /// <summary>
+        /// Worn, pale edges round a board or wall facing -z: thin strips of uneven width, as where paint has rubbed off.
+        /// They catch the eye like a rounded edge does, for a fraction of the corners. Bottom edges stay dark.
+        /// </summary>
+        public Sculpt Wear(float x, float y, float z, float width, float height, float thick, int salt)
+        {
+            float w = width / 2f, h = height / 2f;
+            Strip(new Vector3(x - w, y + h, z), Vector3.right * width, Vector3.down * thick, salt);
+            Strip(new Vector3(x - w, y - h, z), Vector3.up * height, Vector3.right * thick, salt + 7);
+            Strip(new Vector3(x + w, y - h, z), Vector3.up * height, Vector3.left * thick, salt + 13);
+            return this;
+        }
+
+        public Sculpt Strip(Vector3 from, Vector3 along, Vector3 inwards, int salt)
+        {
+            int parts = Mathf.Clamp(Mathf.RoundToInt(along.magnitude / 0.15f), 1, 15);
+            Vector3 behind = from + along * 0.5f + Vector3.forward;
+            for (int i = 0; i < parts; i++)
+            {
+                float a = i / (float)parts, b = (i + 1f) / parts;
+                float thickA = Rub(i, salt), thickB = Rub(i + 1, salt);
+                if (thickA + thickB < 0.5f) continue;       // the paint is still whole here
+                Quad(from + along * a, from + along * b, from + along * b + inwards * thickB, from + along * a + inwards * thickA, behind);
+            }
+            return this;
+        }
+
+        private static float Rub(int i, int salt) { return Mathf.Max(0.06f, 2.1f * Noise(new Vector3Int(i, salt, 3), 5) - 0.55f); }
+
         /// <summary>A pillar standing on (x, y, z), or a cone if the top radius is 0.</summary>
         public Sculpt Pillar(float x, float y, float z, float bottom, float top, float height, int sides = 8, bool smooth = false)
         {
@@ -346,6 +375,18 @@ namespace Runner.Game
                 float t = Mathf.InverseLerp(fromY, toY, _points[i].y);
                 Color c = _colors[i], d = Color.Lerp(bottom, Color.white, t);
                 _colors[i] = new Color(c.r * d.r, c.g * d.g, c.b * d.b, c.a);
+            }
+            return this;
+        }
+
+        /// <summary>Lights everything made since "first" from below, as a flame does inside a balloon.</summary>
+        public Sculpt LitFrom(int first, float fromY, float toY, Color flame, float glow, float glowTop)
+        {
+            for (int i = first; i < _points.Count; i++)
+            {
+                float t = Mathf.InverseLerp(fromY, toY, _points[i].y), near = (1f - t) * (1f - t);
+                Color c = Color.Lerp(_colors[i], new Color(_colors[i].r * flame.r * 1.25f, _colors[i].g * flame.g * 1.25f, _colors[i].b * flame.b * 1.25f), near);
+                _colors[i] = new Color(Mathf.Clamp01(c.r), Mathf.Clamp01(c.g), Mathf.Clamp01(c.b), Mathf.Lerp(glowTop, glow, near));
             }
             return this;
         }

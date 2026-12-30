@@ -142,6 +142,12 @@ namespace Runner.Game
             Add(at - toCamera.normalized * (length * 0.2f), at + toCamera.normalized * length, width, new Color(color.r * strength, color.g * strength, color.b * strength, 0f), 3);
         }
 
+        /// <summary>Soft shade on the ground along a line, where something touches it.</summary>
+        public void Shade(Vector3 a, Vector3 b, float width, float strength)
+        {
+            Add(a, b, width, new Color(0.012f * strength, 0.015f * strength, 0.022f * strength, strength), 3);
+        }
+
         public void Streak(Vector3 a, Vector3 b, float width, Color color) { Add(a, b, width, color, 2); }
 
         /// <summary>A loose bit that flies off and fades. Colour alpha 0 = light, 1 = smoke.</summary>

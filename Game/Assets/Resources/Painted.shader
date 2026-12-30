@@ -136,7 +136,7 @@ Shader "Runner/Painted"
                     shade = (1 - 0.75 * (1 - smoothstep(0.004, 0.016, edge))) * (0.72 + 0.56 * grain.b);
                     shine = 0.12 - 0.25 * chip;
                 }
-                else if (kind == 8)     // heavy soaked cloth
+                else if (kind == 8 || kind == 12)     // heavy soaked cloth; 12 = the sheet that is a hazard
                 {
                     half weave = 0.93 + 0.07 * sin(uv.x * 420) * sin(uv.y * 420) * near;
                     shade = (0.62 + 0.75 * grain.r) * weave; shine = -0.10 + 0.2 * grain.r;
@@ -176,15 +176,21 @@ Shader "Runner/Painted"
                     : kind == 2 ? i.uv.xy * float2(1.7, 0.16) : kind == 7 ? i.uv.xy * float2(0.30, 0.95) : kind == 11 ? i.uv.xy * 1.3 + ground * 0.4 : kind == 5 ? i.uv.xy * float2(0.07, 0.24) : i.uv.xy * float2(0.38, 0.20);
                 half4 fine = SAMPLE_TEXTURE2D(_StormNoise, sampler_StormNoise, grainAt);
                 half broad = SAMPLE_TEXTURE2D(_StormNoise, sampler_StormNoise, ground * 0.045).r;
-                half wet = broad * 0.7 + fine.r * 0.3;
+                half wet = broad * 0.75 + fine.r * 0.25;
                 puddle = smoothstep(0.49, 0.60, wet) * up * _Flood;
+                if (kind == 2 || kind == 7) puddle *= 0.25;      // sloping boards shed water, and hazards keep their colour
                 float2 on = i.uv.xy / float2(7.5, 10);
                 float2 onX = ddx(on), onY = ddy(on);
                 half2 lean = 0;
                 if (kind == 10)     // the road: water lies in the joints first, then closes over the stones
                 {
                     half4 stone = SAMPLE_TEXTURE2D_GRAD(_StormPath, sampler_StormPath, on, onX, onY);
-                    puddle = saturate((lerp(0.02, 1.15, smoothstep(0.40, 0.66, wet)) - stone.a) * 5) * up;
+                    half level = lerp(0.02, 1.25, smoothstep(0.50, 0.66, wet));
+                    puddle = saturate((level - stone.a) * 4.5) * up;
+                    paint *= 1 - 0.50 * smoothstep(0.35, 0.95, level);      // stones round a puddle are soaked dark
+                    // Large light and dark stretches, so that the pattern of the stones never shows.
+                    half stretch = smoothstep(0.36, 0.64, SAMPLE_TEXTURE2D(_StormNoise, sampler_StormNoise, ground * 0.019 + 0.37).r);
+                    paint *= lerp(half3(0.50, 0.60, 0.62), half3(1.25, 1.18, 1.08), stretch);
                     half2 slope = stone.rg * 2 - 1;
                     lean = (i.right * slope.x + half2(-i.right.y, i.right.x) * slope.y) * (1 - puddle);
                     paint *= 0.16 + 2.1 * stone.b * stone.b + 0.7 * stone.b;
@@ -192,15 +198,29 @@ Shader "Runner/Painted"
                     smooth += 0.08 * stone.a - 0.13 + 0.16 * (fine.r - 0.5);
                 }
                 half2 drops = SAMPLE_TEXTURE2D(_StormNoise, sampler_StormNoise, ground * 0.49 + float2(_Time.y * 0.31, _Time.y * -0.23)).gb - 0.5;
-                half2 slope = lerp((fine.gb - 0.5) * 0.40, drops * 0.18, puddle);
+                half2 slope = lerp((fine.gb - 0.5) * 0.40, drops * 0.09, puddle);
                 n = normalize(n + half3(slope.x, 0, slope.y) * up + half3(slope.x, slope.y * 0.6, -slope.x) * ((1 - up) * 0.6));
                 if (kind == 11) { n = normalize(n + half3(fine.g - 0.5, (fine.r - 0.5) * 0.5, fine.b - 0.5) * 1.6); puddle = 0; }
                 n = normalize(n - half3(lean.x, 0, lean.y) * 1.25);
                 Stuff(i.uv, fine, paint, smooth);
-                smooth = lerp(smooth + (fine.r - 0.5) * 0.30, 0.94, puddle);
+                smooth = lerp(smooth + (fine.r - 0.5) * 0.30, 0.95, puddle);
+                // Mud and damp creep up whatever stands on the road.
+                if (kind == 2 || kind == 7 || kind == 9)
+                {
+                    half dirt = (1 - smoothstep(0.02, 0.42 + 0.3 * (fine.r - 0.5), i.flat.y)) * step(-0.2, i.flat.y) * (1 - up);
+                    paint = lerp(paint, paint * 0.22 + half3(0.006, 0.006, 0.005), dirt * 0.85);
+                }
                 #endif
 
-                half3 c = StormLight(paint * (lerp(1.0, 0.45, puddle) * (1 - glow)), smooth, 1, n, v, i.world);
+                half3 c = StormLight(paint * (lerp(1.0, 0.26, puddle) * (1 - glow)), smooth, 1, n, v, i.world);
+                c += StormLamps(paint * (1 - glow), n, i.flat);
+                #if defined(_WET)
+                // Still water is a mirror: the pale sky low ahead, with clouds drifting through it.
+                half3 back = reflect(-v, n);
+                half cloud = SAMPLE_TEXTURE2D(_StormNoise, sampler_StormNoise, back.xz / (abs(back.y) + 0.35) * 0.16 + _Time.y * 0.004).r;
+                c += StormSky(half3(back.x, back.y * 0.3, back.z)) * half3(0.72, 0.95, 1.25) * (puddle * saturate(1.15 - 0.014 * distance(i.world, _StormEye.xyz)) * lerp(0.10, 1.70, smoothstep(0.40, 0.64, cloud)));
+                if (kind == 8 || kind == 12) c += StormThrough(paint, n, i.world, kind == 12) * 1.1;
+                #endif
                 // Glow is brighter than white, so that Bloom picks it up.
                 c += paint * (glow * 0.55 + glow * glow * 2.6);
                 return half4(lerp(unity_FogColor.rgb, c, ClearAt(i.flat, i.world)), 1);
