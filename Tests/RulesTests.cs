@@ -122,10 +122,10 @@ public static class RulesTests
 
     private static void SpeedCurve()
     {
-        Check(S.SpeedAt(0) == 10000, "start speed");
-        Check(S.SpeedAt(1000000) == 15000, "halfway speed");
-        Check(S.SpeedAt(2000000) == 20000, "top speed");
-        Check(S.SpeedAt(90000000) == 20000, "speed must stay steady");
+        Check(S.SpeedAt(0) == 12500, "start speed");
+        Check(S.SpeedAt(750000) == 17750, "halfway speed");
+        Check(S.SpeedAt(1500000) == 23000, "top speed");
+        Check(S.SpeedAt(90000000) == 23000, "speed must stay steady");
         for (long mm = 0; mm < 2100000; mm += 500) Check(S.SpeedAt(mm + 500) >= S.SpeedAt(mm), "speed dropped");
     }
 
