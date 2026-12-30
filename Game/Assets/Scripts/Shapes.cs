@@ -31,6 +31,8 @@ namespace Runner.Game
         /// <summary>Electric blue, as light.</summary>
         public static readonly Color Bolt = Rgb(0x6A, 0xB4, 0xFF);
         public static readonly Color Spark = Rgb(0xFF, 0xC8, 0x3A);
+        /// <summary>Violet, larger and crackling, so storm sparks differ from plain ones by more than colour.</summary>
+        public static readonly Color Storm = Rgb(0xB0, 0x6C, 0xFF);
         public static readonly Color Ring = Rgb(0x6C, 0xF0, 0xC4);
         public static readonly Color Cloud = Rgb(0x6A, 0x72, 0x80);
 

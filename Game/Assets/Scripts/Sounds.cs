@@ -132,13 +132,16 @@ namespace Runner.Game
             {
                 _sparks = _sinceSpark < 0.6f ? _sparks + 1 : 0;
                 _sinceSpark = 0f;
-                Play("spark", 0.5f, Ladder[Mathf.Min(_sparks, Ladder.Length - 1)]);
-                Phone.Vibrate(Tap.Tick);
+                bool special = (e & (StepEvents.StormSparkTaken | StepEvents.BigSparkTaken)) != 0;
+                Play("spark", special ? 0.8f : 0.5f, Ladder[Mathf.Min(_sparks, Ladder.Length - 1)] * (special ? 1.26f : 1f));
+                Phone.Vibrate(special ? Tap.Light : Tap.Tick);
+                if ((e & StepEvents.BigSparkTaken) != 0) { Play("ring", 0.9f, 0.8f); Phone.Vibrate(Tap.Success); }
             }
             if ((e & StepEvents.RingTaken) != 0) { Play("ring", 0.8f, Ladder[Mathf.Min(_rings++, Ladder.Length - 1)]); Phone.Vibrate(Tap.Medium); }
             if ((e & StepEvents.NearMiss) != 0) { Play("near", 0.8f); Phone.Vibrate(Tap.Medium); }
             if ((e & StepEvents.PerfectTurn) != 0) { Play("perfect", 0.8f); Phone.Vibrate(Tap.Medium); }
             if ((e & StepEvents.BoltFull) != 0) { Play("full"); Phone.Vibrate(Tap.Success); }
+            if ((e & StepEvents.RingsRaised) != 0) { Play("full", 0.9f, 1.19f); Phone.Vibrate(Tap.Success); }
             if ((e & StepEvents.Stumbled) != 0) { Play("stumble"); Play("grumble", 0.8f); Phone.Vibrate(Tap.Heavy); }
         }
 
@@ -160,8 +163,8 @@ namespace Runner.Game
             Level(_layers, 1, full * chase, dt * (chase > 0.1f ? 2.5f : 0.5f));
             Level(_layers, 2, full * glide, dt * 1.6f);
             float sound = Choices.Sound ? 1f : 0f;
-            _hum.volume = Mathf.MoveTowards(_hum.volume, charge < 0f ? 0f : sound * Mathf.Lerp(0.0f, 0.17f, charge * charge), dt * 0.8f);
-            _hum.pitch = Mathf.Lerp(0.75f, 1.25f, charge);
+            _hum.volume = Mathf.MoveTowards(_hum.volume, charge < 0f ? 0f : sound * Mathf.Lerp(0.0f, 0.17f, charge * charge) * (1f + 0.4f * Mathf.Clamp01(charge - 1f)), dt * 0.8f);
+            _hum.pitch = Mathf.Lerp(0.75f, 1.25f, charge) + 0.25f * Mathf.Clamp01(charge - 1f);
             _wind.volume = Mathf.MoveTowards(_wind.volume, sound * (glide > 0.5f ? 0.55f : speed * 0.10f), dt * 1.2f);
             _wind.pitch = glide > 0.5f ? 1.15f : 0.85f + 0.2f * speed;
         }

@@ -352,7 +352,7 @@ namespace Runner.Game
             _effects.Throw(ahead, -forward * 22f, 0.9f, 0.03f, new Color(0.35f, 0.40f, 0.48f, 0f), 0f, 0f, true);
         }
 
-        /// <summary>Bolt charge from 0 to 1. A glide drains it, ready for landing.</summary>
+        /// <summary>Bolt charge: 1 = full, more = held on to. A glide drains it, ready for landing.</summary>
         public static float ChargeShown(Run run, Settings settings)
         {
             if (run.Gliding) return 1f - run.GlideTick / (float)settings.GlideSteps;

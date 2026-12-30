@@ -17,7 +17,6 @@ namespace Runner.Game
         private const float StepTime = 1f / Settings.StepsPerSecond;
         private const float TapDelayAfterEnd = 0.25f;
         private const float WordsDelayAfterEnd = 1.0f;      // lets the ending play before words cover it
-        private const string BestKey = "best-metres";
         private const string CloudName = "The Cloud";   // becomes a player's name once there is a leaderboard
 
         private Settings _settings;
@@ -38,8 +37,15 @@ namespace Runner.Game
         private float _unspent;
         private float _sinceEnd;
         private bool _record;
+        private int _toBeat;            // the best before this run, or 0
+        private bool _beaten, _passedBest, _resting;
         private string _endWords;       // waiting to be shown, or null
-        private int _best;
+        private Bests _bests;
+        private long _week = Practice;  // the week whose course this run is on
+        private const long Practice = long.MinValue;
+        private Func<long> _clock = () => (DateTime.UtcNow.Ticks - UnixTicks) / TimeSpan.TicksPerMillisecond;
+        private const long UnixTicks = 621355968000000000L;     // 1 January 1970
+        private long _minuteShown = -1;
 
         private int _frames;
         private float _frameTime, _worstFrame;
@@ -61,7 +67,7 @@ namespace Runner.Game
 
             _settings = new Settings(Resources.Load<TextAsset>("Settings").text);
             _swipes = new SwipeReader();
-            _best = PlayerPrefs.GetInt(BestKey, 0);
+            _bests = new Bests(_settings, Array.IndexOf(Environment.GetCommandLineArgs(), "-check") < 0);
 
             foreach (Camera other in Camera.allCameras) other.gameObject.SetActive(false);
             var cameraObject = new GameObject("Camera");
@@ -87,10 +93,9 @@ namespace Runner.Game
             _sounds = new Sounds(transform, view);
             _hud = new Hud(transform);
             _hud.Changed = _sounds.Click;
+            _hud.Switched = Switch;
 
-            Prepare(NewSeed(), true);
-            _state = State.Title;
-            _hud.ShowTitle(_settings.GameName.ToUpperInvariant());
+            ShowTitle();
 
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-autoplay") >= 0) StartDemo();
             _startUpMs = (Time.realtimeSinceStartup - from) * 1000f;
@@ -122,7 +127,7 @@ namespace Runner.Game
             _effects.Clear();
             _sounds.Begin();
             _endScene = 0;
-            _courseView.Begin(_run.Course, seed);
+            _courseView.Begin(_run.Course, seed, title);
             _runnerView.Begin(title);
             Scenery(0f);
             if (title) _runnerView.DrawTitle(0f);
@@ -133,9 +138,74 @@ namespace Runner.Game
             _hud.Charge(0f);
         }
 
+        // ------------------------------------------------ weekly course and practice
+
+        private bool Practising { get { return _week == Practice; } }
+
+        /// <summary>The first screen, set on this week's course.</summary>
+        private void ShowTitle()
+        {
+            _week = Weekly.WeekAt(_clock());
+            Prepare(Weekly.Seed(_week), true);
+            _state = State.Title;
+            _hud.ShowTitle(_settings.GameName.ToUpperInvariant());
+            _minuteShown = -1;
+            TellWeek();
+        }
+
+        /// <summary>Keeps the title's best run and time left up to date, also when the phone slept over the change.</summary>
+        private void TellWeek()
+        {
+            long now = _clock(), minute = now / 60000;
+            if (minute == _minuteShown) return;
+            _minuteShown = minute;
+            long week = Weekly.WeekAt(now);
+            _hud.Week(_bests.Week(week), TimeLeft(Weekly.StartsAt(week + 1) - now));
+        }
+
+        /// <summary>Rounded down, so nobody is promised more time than there is.</summary>
+        private static string TimeLeft(long ms)
+        {
+            long minutes = ms / 60000, hours = minutes / 60, days = hours / 24;
+            if (days > 0) return days + (days == 1 ? " day" : " days");
+            if (hours > 0) return hours + (hours == 1 ? " hour" : " hours");
+            return minutes > 1 ? minutes + " minutes" : "a minute";
+        }
+
+        /// <summary>A run on this week's course. The week is read again each time, so Monday's course starts at once.</summary>
+        private void StartWeekly(bool fromTitle)
+        {
+            long week = Weekly.WeekAt(_clock());
+            // The title already stands on this week's course, unless the week has just changed.
+            if (!fromTitle || week != _week) Prepare(Weekly.Seed(week), fromTitle);
+            _week = week;
+            StartRunning();
+            _hud.Pop(_bests.Week(week) == 0 ? "New weekly course!" : "Weekly course", 1.5f);
+        }
+
+        private void StartPractice(bool fromTitle)
+        {
+            _week = Practice;
+            Prepare(NewSeed(), fromTitle);
+            StartRunning();
+            _hud.Pop("Practice", 1.5f);
+        }
+
+        /// <summary>The button that starts the other kind of run.</summary>
+        private void Switch()
+        {
+            bool title = _state == State.Title;
+            if (title) _sounds.Play("start");
+            if (Practising) StartWeekly(title); else StartPractice(title);
+        }
+
         private void StartRunning()
         {
             _hud.ShowRun();
+            _courseView.Posing = false;
+            _toBeat = Practising ? _bests.Practice : _bests.Week(_week);
+            _beaten = _passedBest = _resting = false;
+            _courseView.MarkBest(Practising ? 0 : _bests.WeekPlace(_week));
             _hud.Charge(0f);
             _state = State.Running;
         }
@@ -153,6 +223,7 @@ namespace Runner.Game
         /// <summary>Lets the simulated player run a fixed course, for checking the game without hands.</summary>
         private void StartDemo()
         {
+            _week = Practice;
             Prepare(7);
             _pilot = new Pilot(_run, _settings, 0, 0);
             StartRunning();
@@ -199,7 +270,8 @@ namespace Runner.Game
             {
                 case State.Title:
                     _runnerView.DrawTitle(dt);
-                    if (Tapped()) { _sounds.Play("start"); StartRunning(); }
+                    TellWeek();
+                    if (Tapped()) { _sounds.Play("start"); StartWeekly(true); }
                     break;
                 case State.Paused:
                     if (Tapped()) Resume();
@@ -212,14 +284,13 @@ namespace Runner.Game
                     HearEnding();
                     if (_endWords != null && _sinceEnd > WordsDelayAfterEnd)
                     {
-                        _hud.ShowEnd(_run.Score, Reason(_run.End), _endWords, _record ? "New best!" : "Best: " + _best + " m", _record);
+                        _hud.ShowEnd(_run.Score, Reason(_run.End), _endWords, BestWords(), _record, Practising ? "Weekly course" : "Practice", _toBeat);
                         _endWords = null;
                     }
                     _runnerView.Draw(_run, 1f, dt);
                     if (_sinceEnd > TapDelayAfterEnd && Tapped())
                     {
-                        Prepare(NewSeed());
-                        StartRunning();
+                        if (Practising) StartPractice(false); else StartWeekly(false);
                     }
                     break;
             }
@@ -231,7 +302,7 @@ namespace Runner.Game
             bool running = _state == State.Running;
             float danger = running ? Mathf.Max(_run.StumbleStepsLeft / (float)_settings.StumbleSteps, 1f - _run.StepNumber / 240f) : 0f;
             float speed = Mathf.InverseLerp(_settings.StartSpeed, _settings.TopSpeed, _run.SpeedMmPerSec);
-            _sounds.Mix(running ? 1f : _state == State.Ended ? 0.45f : 0.75f, danger > 0f ? 0.55f + 0.45f * danger : 0f, running && _run.Gliding ? 1f : 0f,
+            _sounds.Mix(running ? (_resting ? 0.5f : 1f) : _state == State.Ended ? 0.45f : 0.75f, danger > 0f ? 0.55f + 0.45f * danger : 0f, running && _run.Gliding ? 1f : 0f,
                 running ? RunnerView.ChargeShown(_run, _settings) : -1f, running ? 0.3f + speed : 0f, dt);
         }
 
@@ -260,7 +331,11 @@ namespace Runner.Game
             }
 
             _courseView.Show(_run.PositionMm / 1000.0);
-            if (_run.BoltIsFull && !_hud.Popping) _hud.Pop("Jump to glide!", 1f);
+            WatchBest();
+            WatchRest();
+            // Waiting pays until the rings are worth the most, so only then is there no reason not to jump.
+            if (_run.RingWorth == 3 && !_run.InAir && !_hud.Popping) _hud.Pop("Jump to glide!", 1f);
+            _hud.RingWorth(_run.BoltIsFull ? _run.RingWorth : _run.Gliding ? _run.Glide.RingWorth : 0);
             _hud.Charge(RunnerView.ChargeShown(_run, _settings));
             _runnerView.Draw(_run, Mathf.Clamp01(_unspent / StepTime), dt);
             if (_runnerView.FootDown) { _runnerView.FootDown = false; _sounds.Footstep(_run.SpeedMmPerSec / 1000f); }
@@ -278,11 +353,14 @@ namespace Runner.Game
                 _hud.Pop("", 0f);
             }
             // A bolt that was already full gains nothing, so don't promise a number.
-            bool gained = !_run.BoltIsFull || (e & StepEvents.BoltFull) != 0;
+            bool gained = _run.Charge < _settings.TripleRingsAt || (e & StepEvents.RingsRaised) != 0;
             if ((e & StepEvents.NearMiss) != 0) _hud.Pop("Near miss!" + (gained ? "  +" + _settings.NearMissCharge : ""), 0.9f);
             if ((e & StepEvents.PerfectTurn) != 0) _hud.Pop("Perfect turn!" + (gained ? "  +" + _settings.PerfectTurnCharge : ""), 0.9f);
-            if ((e & StepEvents.RingTaken) != 0) _hud.Pop("+" + _settings.RingBonusMetres + " m", 0.45f);
-            if ((e & StepEvents.BoltFull) != 0) _hud.Pop("Bolt full! Jump to glide", 2.5f);
+            if ((e & StepEvents.RingTaken) != 0) _hud.Pop("+" + _settings.RingBonusMetres * _run.Glide.RingWorth + " m", 0.45f);
+            if ((e & StepEvents.BigSparkTaken) != 0) _hud.Pop("Big spark!  +" + _settings.BigSparkCharge, 1.1f);
+            if ((e & StepEvents.BoltFull) != 0) _hud.Pop("Bolt full! Jump or wait", 2.2f);
+            if ((e & StepEvents.RingsRaised) != 0) _hud.Pop(_run.RingWorth == 3 ? "Rings x3! Jump now!" : "Rings x2! Jump or wait", 1.8f);
+            if ((e & StepEvents.ChargeSpilled) != 0) _hud.Pop("Extra charge spilled!", 1.6f);
         }
 
         private void FinishRun()
@@ -290,18 +368,44 @@ namespace Runner.Game
             _state = State.Ended;
             _sounds.Ended(_run.End);
             _sinceEnd = 0f;
-            bool record = _pilot == null && _run.Score > _best;
-            if (record)
-            {
-                _best = _run.Score;
-                PlayerPrefs.SetInt(BestKey, _best);
-                PlayerPrefs.Save();
-            }
+            // A run counts for the week it started in, even if it ends after the change.
+            bool record = _pilot == null && (Practising ? _bests.TryPractice(_run.Score) : _bests.TryWeek(_week, _run.Score, _run.Metres));
             _hud.Danger(0f);
             _hud.Charge(-1f);
             _hud.Pop("", 0f);
             _record = record;
             _endWords = CloudName + ": " + Taunt(_run);
+        }
+
+        private string BestWords()
+        {
+            if (Practising) return _record ? "New practice best!" : "Practice best: " + _bests.Practice + " m";
+            return _record ? "New best this week!" : "Best this week: " + _bests.Week(_week) + " m";
+        }
+
+        /// <summary>Tells the player when they pass where their best run ended, and when they beat it.</summary>
+        private void WatchBest()
+        {
+            if (_toBeat <= 0 || _beaten) return;
+            if (_run.Score > _toBeat)
+            {
+                _beaten = true;
+                _hud.Pop("New best!", 1.2f);
+                _sounds.Play("perfect", 0.8f);
+            }
+            else if (!Practising && !_passedBest && _run.Metres > _bests.WeekPlace(_week))
+            {
+                _passedBest = true;
+                _hud.Pop("Your best ended here", 1.2f);
+            }
+        }
+
+        /// <summary>Each wave ends in a short rest with softer music. The cloud's grumble says that it is over.</summary>
+        private void WatchRest()
+        {
+            bool rest = _settings.RestAt(_run.PositionMm);
+            if (_resting && !rest) _sounds.Play("grumble", 0.55f);
+            _resting = rest;
         }
 
         private static string Reason(RunEnd end)

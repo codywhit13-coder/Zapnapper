@@ -26,7 +26,13 @@ namespace Runner.Rules
         BoltFull = 2048,
         GlideStarted = 4096,
         RingTaken = 8192,
-        GlideEnded = 16384
+        GlideEnded = 16384,
+        StormSparkTaken = 32768,
+        BigSparkTaken = 65536,
+        /// <summary>Held on long enough for the next glide's rings to be worth more.</summary>
+        RingsRaised = 131072,
+        /// <summary>A stumble cost everything above a full bolt.</summary>
+        ChargeSpilled = 262144
     }
 
     public struct RecordedSwipe
@@ -76,8 +82,10 @@ namespace Runner.Rules
         public RunEnd End { get; private set; }
         public StepEvents Events { get; private set; }
 
-        /// <summary>0 to Settings.FullCharge. When full, the next jump becomes a glide.</summary>
+        /// <summary>From Settings.FullCharge on, the next jump becomes a glide. It can go on up to Settings.TripleRingsAt.</summary>
         public int Charge { get; private set; }
+        /// <summary>How many times the usual metres the rings would be worth if the glide began now.</summary>
+        public int RingWorth { get { return Charge >= _s.TripleRingsAt ? 3 : Charge >= _s.DoubleRingsAt ? 2 : 1; } }
         public int BonusMetres { get; private set; }
         /// <summary>The current glide, or the latest one, or null.</summary>
         public Glide Glide { get; private set; }
@@ -221,9 +229,11 @@ namespace Runner.Rules
                 _jumpTick = 0;
                 return;
             }
+            int worth = RingWorth;
             Charge = 0;
             _glideTick = 0;
             Glide = Glide.Launch(_s, Course, Seed, _glides++, _pos, _rowCursor);
+            Glide.RingWorth = worth;
             Events |= StepEvents.GlideStarted;
         }
 
@@ -448,9 +458,12 @@ namespace Runner.Rules
 
         private void AddCharge(int amount)
         {
-            if (Gliding || BoltIsFull) return;
-            Charge = Math.Min(_s.FullCharge, Charge + amount);
-            if (BoltIsFull) Events |= StepEvents.BoltFull;
+            if (Gliding) return;
+            bool wasFull = BoltIsFull;
+            int worth = RingWorth;
+            Charge = Math.Min(_s.TripleRingsAt, Charge + amount);
+            if (BoltIsFull && !wasFull) Events |= StepEvents.BoltFull;
+            if (RingWorth > worth) Events |= StepEvents.RingsRaised;
         }
 
         private void CollectSparks(long before)
@@ -463,7 +476,9 @@ namespace Runner.Rules
                 if (row.SparksMm[i] <= before || row.SparksMm[i] > PositionMm) continue;
                 row.SparksTaken |= 1 << i;
                 Events |= StepEvents.SparkTaken;
-                AddCharge(_s.SparkCharge);
+                if (row.SparkKind == SparkKind.Storm) Events |= StepEvents.StormSparkTaken;
+                if (row.SparkKind == SparkKind.Big) Events |= StepEvents.BigSparkTaken;
+                AddCharge(row.SparkCharge);
             }
         }
 
@@ -474,7 +489,7 @@ namespace Runner.Rules
             {
                 if (ring.Tick != _glideTick || Math.Abs(SideMm - CentreOf(ring.Slot)) > _s.RingReachMm) continue;
                 ring.Taken = true;
-                BonusMetres += _s.RingBonusMetres;
+                BonusMetres += _s.RingBonusMetres * Glide.RingWorth;
                 Events |= StepEvents.RingTaken;
             }
         }
@@ -490,6 +505,11 @@ namespace Runner.Rules
             TargetLane = laneAfter;
             _hitRow = row.Index;
             _hitSlot = slot;
+            if (Charge > _s.FullCharge)
+            {
+                Charge = _s.FullCharge;
+                Events |= StepEvents.ChargeSpilled;
+            }
             if (StumbleStepsLeft > 0) Finish(RunEnd.CaughtByCloud);
             else StumbleStepsLeft = _s.StumbleSteps + 1;    // +1: this step counts one down
         }

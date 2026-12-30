@@ -13,7 +13,7 @@ namespace Runner.Game
         public readonly Mesh[] Tiles = new Mesh[4];
         public readonly Mesh Corner, SignLeft, SignRight, Lip, Bridge, Lantern, Bush, Flag;
         public readonly Mesh Low, High, Block;
-        public readonly Mesh Spark, Ring;
+        public readonly Mesh Spark, StormSpark, BigSpark, Ring;
         public readonly Mesh[] Villages = new Mesh[3];
         public readonly Mesh Cliff, Mill, Sails, Tree, Balloon, Kite, Islet, Lighthouse;
 
@@ -32,7 +32,9 @@ namespace Runner.Game
             Low = Barrier();
             High = Laundry();
             Block = Shed();
-            Spark = Star();
+            Spark = Star("spark", 1f, Shapes.Spark, Shapes.Edge);
+            StormSpark = Star("storm spark", 1.5f, Shapes.Storm, Color.white);
+            BigSpark = Star("big spark", 2.3f, Shapes.Spark, Shapes.Edge);
             Ring = new Sculpt().Paint(Shapes.Ring, 0.55f).Hoop(1.3f, 0.045f, 36, 6).Done("ring");
             _worn = true;
             for (int i = 0; i < Villages.Length; i++) Villages[i] = Village(i);
@@ -345,7 +347,7 @@ namespace Runner.Game
         }
 
         /// <summary>A splinter of golden lightning, two crooked blades crossed so it shows from every side.</summary>
-        private static Mesh Star()
+        private static Mesh Star(string name, float size, Color color, Color core)
         {
             var s = new Sculpt();
             for (int k = 0; k < 2; k++)
@@ -353,14 +355,14 @@ namespace Runner.Game
                 s.At(0f, 0f, 0f, 0f, k * 90f, 0f);
                 for (int layer = 0; layer < 2; layer++)
                 {
-                    s.Paint(layer == 0 ? Shapes.Spark : Shapes.Edge, layer == 0 ? 0.75f : 1f);
+                    s.Paint(layer == 0 ? color : core, layer == 0 ? 0.75f : 1f);
                     float w = layer == 0 ? 1f : 0.45f, z = layer == 0 ? 0.045f : 0.06f;
-                    s.Slab(new[] { new Vector2(0.12f - 0.05f * w, 0.42f), new Vector2(0.12f + 0.03f * w, 0.42f), new Vector2(0.10f * w, 0.02f), new Vector2(-0.15f * w, -0.03f * w) }, 0f, z);
-                    s.Slab(new[] { new Vector2(-0.08f * w, 0.05f * w), new Vector2(0.17f * w, 0.05f * w), new Vector2(-0.10f, -0.42f) }, 0f, z);
+                    s.Slab(new[] { new Vector2(0.12f - 0.05f * w, 0.42f) * size, new Vector2(0.12f + 0.03f * w, 0.42f) * size, new Vector2(0.10f * w, 0.02f) * size, new Vector2(-0.15f * w, -0.03f * w) * size }, 0f, z * size);
+                    s.Slab(new[] { new Vector2(-0.08f * w, 0.05f * w) * size, new Vector2(0.17f * w, 0.05f * w) * size, new Vector2(-0.10f, -0.42f) * size }, 0f, z * size);
                 }
             }
             s.At(0f, 0f, 0f);
-            return s.Done("spark");
+            return s.Done(name);
         }
 
         // ------------------------------------------------------------ scenery

@@ -13,7 +13,7 @@ namespace Runner.Rules
         public const int StepsPerSecond = 60;
 
         /// <summary>Raise this whenever rule code changes in a way that alters scores.</summary>
-        public const int RulesVersion = 2;
+        public const int RulesVersion = 3;
 
         public readonly string GameName;
         public readonly string BundleId;
@@ -60,11 +60,18 @@ namespace Runner.Rules
         public readonly int SafeLaneEmptyTopPercent;
         public readonly int OtherLaneEmptyStartPercent;
         public readonly int OtherLaneEmptyTopPercent;
+        public readonly int WaveMetres;
+        public readonly int RestMetres;
+        public readonly int WaveSwingPercent;
+        public readonly int RestLaneEmptyPercent;
+        public readonly int RestSpacingPercent;
 
         public readonly int FullCharge;
         public readonly int SparkCharge;
         public readonly int NearMissCharge;
         public readonly int PerfectTurnCharge;
+        public readonly int DoubleRingsAt;
+        public readonly int TripleRingsAt;
         public readonly int PerfectTurnMs;
         public readonly int NearMissDodgeSteps;
         public readonly int NearMissMoveSteps;
@@ -74,6 +81,12 @@ namespace Runner.Rules
         public readonly int SparkSpacingMm;
         public readonly int SparkReachMm;
         public readonly int SparkClearMs;
+        public readonly int StormSparkPercent;
+        public readonly int StormSparkCharge;
+        public readonly int StormSparkClearMs;
+        public readonly int BigSparkPercent;
+        public readonly int BigSparkAtLeastEvery;
+        public readonly int BigSparkCharge;
 
         public readonly int GlideSteps;
         public readonly int GlideClimbSteps;
@@ -151,11 +164,18 @@ namespace Runner.Rules
             SafeLaneEmptyTopPercent = Number("SafeLaneEmptyTopPercent", 0, 100);
             OtherLaneEmptyStartPercent = Number("OtherLaneEmptyStartPercent", 0, 100);
             OtherLaneEmptyTopPercent = Number("OtherLaneEmptyTopPercent", 0, 100);
+            WaveMetres = Number("WaveMetres", 100, 100000);
+            RestMetres = Number("RestMetres", 0, WaveMetres - 1);
+            WaveSwingPercent = Number("WaveSwingPercent", 0, 100);
+            RestLaneEmptyPercent = Number("RestLaneEmptyPercent", 0, 100);
+            RestSpacingPercent = Number("RestSpacingPercent", 100, 1000);
 
             FullCharge = Number("FullCharge", 1, 100000);
             SparkCharge = Number("SparkCharge", 0, 100000);
             NearMissCharge = Number("NearMissCharge", 0, 100000);
             PerfectTurnCharge = Number("PerfectTurnCharge", 0, 100000);
+            DoubleRingsAt = Number("DoubleRingsAt", FullCharge + 1, 1000000);
+            TripleRingsAt = Number("TripleRingsAt", DoubleRingsAt + 1, 1000000);
             PerfectTurnMs = Number("PerfectTurnMs", 0, 5000);
             NearMissDodgeSteps = Steps("NearMissDodgeMs");
             NearMissMoveSteps = Steps("NearMissMoveMs");
@@ -165,6 +185,13 @@ namespace Runner.Rules
             SparkSpacingMm = Number("SparkSpacingMm", 100, 20000);
             SparkReachMm = Number("SparkReachMm", 1, LaneWidthMm);
             SparkClearMs = Number("SparkClearMs", 100, 10000);
+            StormSparkPercent = Number("StormSparkPercent", 0, 100);
+            StormSparkCharge = Number("StormSparkCharge", 0, 100000);
+            // Time enough to see the last one go and still jump or slide.
+            StormSparkClearMs = Number("StormSparkClearMs", 250, 10000);
+            BigSparkPercent = Number("BigSparkPercent", 0, 100);
+            BigSparkAtLeastEvery = Number("BigSparkAtLeastEvery", 1, 100000);
+            BigSparkCharge = Number("BigSparkCharge", 0, 100000);
 
             GlideSteps = Steps("GlideMs");
             GlideClimbSteps = Steps("GlideClimbMs");
@@ -215,6 +242,19 @@ namespace Runner.Rules
             if (tick < GlideClimbSteps) { left = GlideClimbSteps - tick; span = GlideClimbSteps; }
             else { left = tick - GlideClimbSteps; span = GlideSteps - GlideClimbSteps; }
             return (int)(GlideHeightMm - GlideHeightMm * left * left / (span * span));
+        }
+
+        /// <summary>True in the short rest at the end of each wave.</summary>
+        public bool RestAt(long mm)
+        {
+            return mm % ((long)WaveMetres * 1000) >= (long)(WaveMetres - RestMetres) * 1000;
+        }
+
+        /// <summary>How much emptier than usual lanes are here: positive as a wave begins, negative at its peak.</summary>
+        public int WaveShift(long mm)
+        {
+            long into = mm % ((long)WaveMetres * 1000), build = (long)(WaveMetres - RestMetres) * 1000;
+            return into >= build ? 0 : WaveSwingPercent - (int)(2 * WaveSwingPercent * into / build);
         }
 
         /// <summary>A percentage that moves steadily from one value to another as the course gets harder.</summary>
