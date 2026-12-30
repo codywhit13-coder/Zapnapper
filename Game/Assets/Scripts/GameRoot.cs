@@ -367,8 +367,8 @@ namespace Runner.Game
             if ((e & StepEvents.BigSparkTaken) != 0) _hud.Pop("Big spark!  +" + _settings.BigSparkCharge, 1.1f);
             if ((e & StepEvents.BoltFull) != 0) _hud.Pop("Bolt full! Jump or wait", 2.2f);
             if ((e & StepEvents.RingsRaised) != 0) _hud.Pop(_run.RingWorth == 3 ? "Rings x3! Jump now!" : "Rings x2! Jump or wait", 1.8f);
-            if ((e & StepEvents.AttackStarted) != 0) { _hud.Pop("The cloud attacks!", 1.8f); _sounds.Play("grumble", 1f, 0.8f); Phone.Vibrate(Tap.Heavy); }
-            if ((e & StepEvents.AttackSurvived) != 0) { _hud.Pop("Attack dodged!" + (gained ? "  +" + _settings.AttackCharge : ""), 1.6f); _sounds.Play("perfect"); Phone.Vibrate(Tap.Success); }
+            if ((e & StepEvents.AttackStarted) != 0) { _hud.Pop("The cloud attacks!", 1.3f); _sounds.Play("grumble", 1f, 0.8f); Phone.Vibrate(Tap.Heavy); }
+            if ((e & StepEvents.AttackSurvived) != 0) { _hud.Pop("All dodged!" + (gained ? "  +" + _settings.AttackCharge : ""), 1.6f); _sounds.Play("perfect"); Phone.Vibrate(Tap.Success); }
             if ((e & StepEvents.ChargeSpilled) != 0) _hud.Pop("Extra charge spilled!", 1.6f);
         }
 

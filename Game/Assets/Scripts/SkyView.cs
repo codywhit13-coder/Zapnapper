@@ -19,10 +19,10 @@ namespace Runner.Game
         private readonly Light _moon;
 
         // Each place of the course has its own weather: fog, sky, sky overhead, moonlight.
-        private static readonly Color[] Fog = { Rgb(0x465565), Rgb(0x47645F), Rgb(0x67534E), Rgb(0x403D68) };
-        private static readonly Color[] Middle = { Shapes.Sky, Rgb(0x1C312E), Rgb(0x33272B), Rgb(0x221E42) };
+        private static readonly Color[] Fog = { Rgb(0x465565), Rgb(0x47645F), Rgb(0x67534E), Rgb(0x464464) };
+        private static readonly Color[] Middle = { Shapes.Sky, Rgb(0x1C312E), Rgb(0x33272B), Rgb(0x25233D) };
         private static readonly Color[] Above = { Shapes.Zenith, Rgb(0x0A1614), Rgb(0x170F13), Rgb(0x0D0A1E) };
-        private static readonly Color[] Moon = { new Color(0.66f, 0.78f, 0.92f), new Color(0.70f, 0.90f, 0.82f), new Color(0.96f, 0.80f, 0.70f), new Color(0.74f, 0.70f, 1.0f) };
+        private static readonly Color[] Moon = { new Color(0.66f, 0.78f, 0.92f), new Color(0.70f, 0.90f, 0.82f), new Color(0.96f, 0.80f, 0.70f), new Color(0.74f, 0.73f, 0.96f) };
         private const float Border = 80f;       // metres over which one place's weather turns into the next's
         private int _place;
 

@@ -138,7 +138,7 @@ namespace Runner.Game
             at.y = 0.06f;
             float near = Mathf.Clamp01(1f - left / 2.6f);
             float beat = Choices.Calm ? 0.85f : 0.72f + 0.28f * Mathf.Sin(time * Mathf.Lerp(5f, 13f, near));
-            float strong = on * beat * Mathf.Clamp01(1f + left * 4f);
+            float strong = on * beat * Mathf.Clamp01(1f + left * 6f);
             const int around = 12;
             float radius = Mathf.Lerp(1.35f, 1.02f, near);
             Vector3 last = at + b.Right * radius;
@@ -146,7 +146,7 @@ namespace Runner.Game
             {
                 float a = k * Mathf.PI * 2f / around;
                 Vector3 p = at + b.Right * (Mathf.Cos(a) * radius) + b.Forward * (Mathf.Sin(a) * radius);
-                _effects.Streak(last, p, 0.075f, Mark * strong);
+                _effects.Join(last, p, 0.075f, Mark * strong);
                 last = p;
             }
             Vector3 one = (b.Right + b.Forward) * 0.6f, two = (b.Right - b.Forward) * 0.6f;
@@ -156,10 +156,10 @@ namespace Runner.Game
             // A thin line up to the sky, so the lane can be told from far away.
             _effects.Streak(at, at + Vector3.up * 5f, 0.05f, Mark * (0.45f * strong));
 
-            if (Flying || left > 0.42f) return;
-            float hot = Mathf.Clamp01((0.42f - left) / 0.05f) * Mathf.Clamp01((left + 0.35f) / 0.25f);
+            if (Flying || left > 0.42f || left < -0.12f) return;
+            float hot = Mathf.Clamp01((0.42f - left) / 0.05f) * Mathf.Clamp01((left + 0.12f) / 0.12f);     // gone before it passes the camera
             Vector3 from = b.Row.Attack ? Source : at + Vector3.up * 16f + b.Forward * 3f;
-            int shape = Choices.Calm ? 0 : (int)(time * 16f);
+            int shape = Choices.Calm ? 0 : (int)(time * 9f);
             last = at;
             const int parts = 11;
             Vector3 way = from - at;
@@ -168,8 +168,8 @@ namespace Runner.Game
             {
                 float t = k / (float)parts, wide = 1.5f * Mathf.Sin(Mathf.Min(t * 1.6f, 1f) * Mathf.PI * 0.5f) * (1f - 0.5f * t);
                 Vector3 p = at + way * t + side * (Wild(shape * 5.3f + salt, k) * wide * 1.6f) + Vector3.up * (Wild(shape * 3.1f + salt, k + 40) * wide);
-                _effects.Streak(last, p, 0.30f, Zap * (0.5f * hot));
-                _effects.Streak(last, p, 0.10f, ZapCore * hot);
+                _effects.Join(last, p, 0.30f, Zap * (0.5f * hot));
+                _effects.Join(last, p, 0.10f, ZapCore * hot);
                 if (k == 4 || k == 7)
                 {
                     Vector3 fork = p + new Vector3(Wild(shape + salt, k + 80) * 3f, -1.4f, Wild(shape + salt, k + 90) * 2f);
@@ -191,7 +191,7 @@ namespace Runner.Game
             float strong = on * gone * (Flying ? 0.25f : 1f);
             if (strong <= 0f) return;
             Vector3 across = b.Right * 3.9f;
-            int shape = Choices.Calm ? 0 : (int)(time * 14f);
+            int shape = Choices.Calm ? 0 : (int)(time * 7f);
             Color color = low ? LowWall : HighWall;
             // The vapour that carries it, dark, so that the lightning stands out from the road.
             for (int k = -3; k <= 3; k++)
@@ -208,7 +208,7 @@ namespace Runner.Game
                 {
                     float wild = k == 8 ? 0f : Wild(shape * 2.7f + line * 11f + salt, k) * 0.34f;
                     Vector3 p = at + across * (k / 4f - 1f) + Vector3.up * (height + wild);
-                    _effects.Streak(last, p, 0.10f, color * strong);
+                    _effects.Join(last, p, 0.10f, color * strong);
                     last = p;
                 }
             }
@@ -217,8 +217,8 @@ namespace Runner.Game
             for (int k = -1; k <= 1; k++)
             {
                 Vector3 p = at + b.Right * (k * _lane) + Vector3.up * mark - b.Forward * 0.25f, point = p + Vector3.up * (tip * 0.5f), foot = p - Vector3.up * (tip * 0.5f);
-                _effects.Streak(foot - b.Right * 0.36f, point, 0.085f, MarkCore * strong);
-                _effects.Streak(foot + b.Right * 0.36f, point, 0.085f, MarkCore * strong);
+                _effects.Join(foot - b.Right * 0.36f, point, 0.085f, MarkCore * strong);
+                _effects.Join(foot + b.Right * 0.36f, point, 0.085f, MarkCore * strong);
             }
             for (int end = -1; end <= 1; end += 2) _effects.Glow(at + across * end + Vector3.up * (low ? 0.5f : 1.95f), 0.9f, low ? Shapes.Spark : Shapes.Bolt, 0.8f * strong);
             at.y = 0.03f;

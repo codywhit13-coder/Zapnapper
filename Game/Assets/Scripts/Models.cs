@@ -780,7 +780,7 @@ namespace Runner.Game
                     if (h == hoops - 1) continue;
                     if (a % 2 == 0 && !broken) Rod(s, tilt, at(h, a), at(h + 1, a), 0.10f);
                     // Cloth is still stretched over some of it.
-                    if ((h * 5 + a * 3) % 7 > 2 || h > 5) continue;
+                    if ((h * 5 + a * 3) % 7 > 4 || h > 6) continue;
                     s.Place = tilt;
                     s.Stuff(Sculpt.Of.Canvas).Paint((h + a) % 3 == 0 ? cloth2 : cloth);
                     int hh = h, aa = a;

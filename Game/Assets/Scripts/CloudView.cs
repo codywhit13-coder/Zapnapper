@@ -15,7 +15,7 @@ namespace Runner.Game
 
         private static readonly Color Calm = new Color(0.80f, 0.84f, 0.90f);
         private static readonly Color Angry = new Color(0.66f, 0.67f, 0.70f);
-        private static readonly Color Smug = new Color(0.80f, 0.83f, 0.88f);
+        private static readonly Color Smug = new Color(0.68f, 0.70f, 0.74f);
 
         private const float FarBack = 13f;
 
@@ -148,7 +148,7 @@ namespace Runner.Game
             _vapour.SetFloat("_Smug", _smug);
             _vapour.SetFloat("_Open", Mathf.Lerp(0.12f, 1f, lids) * Mathf.Lerp(1f, 0.38f, sulk));
             _vapour.SetFloat("_Fire", Mathf.Lerp(1f, 0.45f, sulk) * (1f + 0.16f * swell));
-            _vapour.SetFloat("_Brew", 0.3f + _anger * (0.75f + 0.35f * swell) + 0.4f * _smug + 1.3f * _fed * (1f + 0.3f * swell));
+            _vapour.SetFloat("_Brew", 0.3f + _anger * (0.75f + 0.35f * swell) + 0.12f * _smug + 1.0f * _fed * (1f + 0.3f * swell));
             _vapour.SetFloat("_Roll", calm ? 0.35f : 1f);
 
             // It heaves as it breathes, and shakes when it laughs.

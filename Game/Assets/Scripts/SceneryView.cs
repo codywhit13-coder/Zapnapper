@@ -24,7 +24,7 @@ namespace Runner.Game
         private const double Ahead = 150, Behind = 30;
         private const double Every = 9;
         // The biggest islands are the costliest things to draw, so only so many stand at once.
-        private const int MostCliffs = 2, MostVillages = 5, MostWrecks = 3;
+        private const int MostCliffs = 2, MostVillages = 5, MostWrecks = 5;
 
         private readonly Shapes _shapes;
         private readonly PathMap _path;
@@ -123,9 +123,11 @@ namespace Runner.Game
             Kind kind;
             if (inner)
             {
-                kind = pick < 0.5f ? Kind.Rocks : Kind.Trees;
+                int place = _settings.PlaceAt((long)(at * 1000.0));
+                kind = place == 2 && pick < 0.6f ? Kind.Wreck : pick < 0.5f || place == 3 ? Kind.Rocks : Kind.Trees;
                 across = Mathf.Lerp(12f, 20f, Dice(2));
                 up = Mathf.Lerp(-11f, -8f, Dice(3));
+                if (kind == Kind.Wreck) across = Mathf.Lerp(14f, 18f, Dice(2));
             }
             else if (Elsewhere(_settings.PlaceAt((long)(at * 1000.0)), pick, out kind, out across, out up)) { }
             else if (pick < 0.30f) { kind = Kind.Village; across = Mathf.Lerp(19f, 30f, Dice(2)); up = Mathf.Lerp(-8f, -2.5f, Dice(3)); }
@@ -155,7 +157,7 @@ namespace Runner.Game
             if (place == 2)
             {
                 // A graveyard of airships.
-                if (pick < 0.44f) { kind = Kind.Wreck; across = Mathf.Lerp(15f, 27f, a); up = Mathf.Lerp(-6f, -1.5f, b); }
+                if (pick < 0.52f) { kind = Kind.Wreck; across = Mathf.Lerp(13.5f, 17f, a); up = Mathf.Lerp(-4.5f, -1.5f, b); }
                 else if (pick < 0.70f) { kind = Kind.Rocks; across = Mathf.Lerp(8.5f, 15f, a); up = Mathf.Lerp(-5f, 2f, b); }
                 else if (pick < 0.90f) { kind = Kind.Balloon; across = Mathf.Lerp(12f, 28f, a); up = Mathf.Lerp(2f, 11f, b); }
                 else { kind = Kind.Trees; across = Mathf.Lerp(10f, 16f, a); up = Mathf.Lerp(-6f, -1.5f, b); }
@@ -179,7 +181,7 @@ namespace Runner.Game
             double corner = _legEnd;
             float to = -_turnAfter * Mathf.Lerp(4f, 12f, Dice(2));
             int place = _settings.PlaceAt((long)(corner * 1000.0));
-            if (place > 0) { Put(place == 1 ? Kind.Mill : place == 2 ? Kind.Wreck : Kind.Spire, corner - 0.01, to, place == 3 ? -2f : -4f, place == 1 ? 24f : 34f); return; }
+            if (place > 0) { Put(place == 1 ? Kind.Mill : place == 2 ? Kind.Wreck : Kind.Spire, corner - 0.01, to, place == 3 ? -2f : place == 2 ? 0.5f : -4f, place == 1 ? 24f : 30f); return; }
             Put(Dice(1) < 0.5f ? Kind.Cliff : Kind.Village, corner - 0.01, to, Dice(1) < 0.5f ? -14f : -6f, 40f);
         }
 
@@ -211,7 +213,7 @@ namespace Runner.Game
                 case Kind.Trees: mesh = m.Tree; break;
                 case Kind.Rocks: mesh = m.Islet; break;
                 case Kind.Balloon: mesh = m.Balloon; break;
-                case Kind.Wreck: mesh = m.Wreck; size *= 1.1f; break;
+                case Kind.Wreck: mesh = m.Wreck; size *= 1.15f; turn = yaw + Mathf.Sign(across) * Mathf.Lerp(48f, 74f, Dice(8)); break;
                 case Kind.Spire: mesh = m.Spire; size *= 1f + 0.5f * Dice(8); break;
                 default: mesh = m.Kite; turn = yaw + Mathf.Sign(across) * 20f; break;
             }
