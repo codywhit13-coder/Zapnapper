@@ -17,11 +17,14 @@ namespace Runner.Game
         private readonly RectTransform _safe;
         private readonly Text _score, _pop, _readout;
         private readonly RectTransform _titleCard, _endCard, _pauseCard, _settingsCard;
-        private readonly Text _titleTap, _endTitle, _endScore, _endWords, _endBest, _endTap;
+        private readonly Text _titleTap, _endTitle, _endScore, _endWords, _endBest, _endTap, _week, _endSwitchWords;
         private readonly GameObject _charge, _danger;
+        private readonly RectTransform _extraFill, _soClose, _soCloseFill, _soCloseMark;
+        private readonly Text _worth;
+        private int _worthShown;
         private readonly RectTransform _chargeFill, _chargeIcon, _dangerFill;
         private readonly Image _chargeColor;
-        private readonly RectTransform _titleSettings, _endSettings, _pauseSettings;
+        private readonly RectTransform _titleSettings, _endSettings, _pauseSettings, _titleSwitch, _endSwitch;
         private readonly List<Row> _rows = new List<Row>();
         private Rect _lastSafeArea;
         private int _shownScore = -1;
@@ -31,6 +34,9 @@ namespace Runner.Game
 
         /// <summary>Called when the player changes a setting.</summary>
         public Action Changed;
+
+        /// <summary>Called when the player taps the button for the other kind of run.</summary>
+        public Action Switched;
 
         private struct Row
         {
@@ -84,6 +90,11 @@ namespace Runner.Game
 
             _chargeFill = Bar(_boltIcon, new Color(0.62f, 0.86f, 1f), 0.858f, out _charge, out _chargeIcon);
             _chargeColor = _chargeFill.GetComponent<Image>();
+            // Charge held past full is drawn over the full bar, in gold.
+            _extraFill = Filling(_chargeFill.parent, Gold);
+            _extraFill.gameObject.SetActive(false);
+            _worth = Label(_safe, 60, 0.81f, 0.845f, 0.98f, 0.895f);
+            Tone(_worth, Color.white, Gold);
             RectTransform cloudIcon;
             _dangerFill = Bar(_cloudIcon, new Color(1f, 0.52f, 0.62f), 0.822f, out _danger, out cloudIcon);
             _danger.SetActive(false);
@@ -102,14 +113,21 @@ namespace Runner.Game
             line.text = "You stole its lightning. Run!";
             line.color = Pale;
             Heavy(line, 3f);
-            Panel(_titleCard, 0.05f, 0.115f, 0.95f, 0.285f, Card);
-            Text help = Label(_titleCard, 47, 0.06f, 0.12f, 0.94f, 0.28f);
-            help.text = "Swipe left or right to dodge and turn.\nSwipe up to jump, down to slide.\nFill the bolt, then jump to glide!";
+            Panel(_titleCard, 0.05f, 0.112f, 0.95f, 0.332f, Card);
+            Text course = Label(_titleCard, 56, 0.06f, 0.285f, 0.94f, 0.328f);
+            course.text = "This week's course";
+            Tone(course, Color.white, Steel);
+            _week = Label(_titleCard, 43, 0.06f, 0.25f, 0.94f, 0.286f);
+            _week.color = Gold;
+            Text help = Label(_titleCard, 43, 0.06f, 0.116f, 0.94f, 0.248f);
+            help.text = "Swipe left or right to dodge and turn.\nSwipe up to jump, down to slide.\nFull bolt: jump to glide, or wait for more!";
             help.lineSpacing = 1.12f;
-            _titleTap = Label(_titleCard, 74, 0f, 0.29f, 1f, 0.36f);
+            _titleTap = Label(_titleCard, 74, 0f, 0.336f, 1f, 0.4f);
             _titleTap.text = "Tap to run";
             Tone(_titleTap, Color.white, Steel);
-            _titleSettings = Button(_titleCard, "Settings", 0.3f, 0.04f, 0.7f, 0.098f);
+            Text words;
+            _titleSwitch = Button(_titleCard, "Practice", 0.05f, 0.04f, 0.49f, 0.098f, out words);
+            _titleSettings = Button(_titleCard, "Settings", 0.51f, 0.04f, 0.95f, 0.098f, out words);
 
             _endCard = Rect(_safe, "End", Vector2.zero, Vector2.one);
             Panel(_endCard, 0.05f, 0.045f, 0.95f, 0.475f, Card);
@@ -118,12 +136,18 @@ namespace Runner.Game
             _endScore = Label(_endCard, 128, 0.06f, 0.315f, 0.94f, 0.41f);
             Tone(_endScore, Color.white, Gold);
             _endBest = Label(_endCard, 48, 0.08f, 0.27f, 0.92f, 0.318f);
-            _endWords = Label(_endCard, 44, 0.08f, 0.185f, 0.92f, 0.268f);
+            // How far this run came towards the best one, with a mark at the best.
+            _soClose = Rect(_endCard, "So close", new Vector2(0.14f, 0.247f), new Vector2(0.86f, 0.265f));
+            Panel(_soClose, 0f, 0f, 1f, 1f, new Color(1f, 1f, 1f, 0.13f));
+            _soCloseFill = Filling(_soClose, Steel);
+            _soCloseMark = Panel(_soClose, 0f, -0.35f, 0f, 1.35f, Gold).rectTransform;
+            _endWords = Label(_endCard, 44, 0.08f, 0.182f, 0.92f, 0.242f);
             _endWords.color = Pale;
             _endTap = Label(_endCard, 64, 0.08f, 0.115f, 0.92f, 0.182f);
             _endTap.text = "Tap to run again";
             Tone(_endTap, Color.white, Steel);
-            _endSettings = Button(_endCard, "Settings", 0.32f, 0.058f, 0.68f, 0.108f);
+            _endSwitch = Button(_endCard, "Practice", 0.09f, 0.058f, 0.49f, 0.108f, out _endSwitchWords);
+            _endSettings = Button(_endCard, "Settings", 0.51f, 0.058f, 0.91f, 0.108f, out words);
 
             _pauseCard = Rect(_safe, "Pause", Vector2.zero, Vector2.one);
             Panel(_pauseCard, 0.1f, 0.42f, 0.9f, 0.68f, Card);
@@ -131,7 +155,7 @@ namespace Runner.Game
             paused.text = "Paused";
             Tone(paused, Color.white, Steel);
             Label(_pauseCard, 56, 0.1f, 0.51f, 0.9f, 0.58f).text = "Tap to carry on";
-            _pauseSettings = Button(_pauseCard, "Settings", 0.3f, 0.44f, 0.7f, 0.495f);
+            _pauseSettings = Button(_pauseCard, "Settings", 0.3f, 0.44f, 0.7f, 0.495f, out words);
 
             _settingsCard = Rect(_safe, "Settings", Vector2.zero, Vector2.one);
             Panel(_settingsCard, 0.05f, 0.24f, 0.95f, 0.76f, new Color(0.045f, 0.06f, 0.09f, 0.97f));
@@ -142,7 +166,7 @@ namespace Runner.Game
             Choice("Sounds", 0.535f, () => Choices.Sound, v => Choices.Sound = v);
             Choice("Vibration", 0.465f, () => Choices.Vibration, v => Choices.Vibration = v);
             Choice("Reduced motion", 0.395f, () => Choices.Calm, v => Choices.Calm = v);
-            Button(_settingsCard, "Close", 0.3f, 0.27f, 0.7f, 0.335f);
+            Button(_settingsCard, "Close", 0.3f, 0.27f, 0.7f, 0.335f, out words);
 
             _readout = Label(_safe, 32, 0f, 0f, 1f, 0.03f);
             _readout.color = new Color(1f, 1f, 1f, 0.55f);
@@ -207,10 +231,11 @@ namespace Runner.Game
             return image;
         }
 
-        private RectTransform Button(Transform parent, string words, float left, float bottom, float right, float top)
+        private RectTransform Button(Transform parent, string words, float left, float bottom, float right, float top, out Text label)
         {
             Image back = Panel(parent, left, bottom, right, top, new Color(0.16f, 0.30f, 0.44f, 0.95f));
-            Label(back.transform, 44, 0f, 0f, 1f, 1f).text = words;
+            label = Label(back.transform, 44, 0f, 0f, 1f, 1f);
+            label.text = words;
             return back.rectTransform;
         }
 
@@ -232,11 +257,7 @@ namespace Runner.Game
             RectTransform row = Rect(_safe, "Bar", new Vector2(0.24f, bottom), new Vector2(0.80f, bottom + 0.024f));
             Panel(row, 0f, 0f, 1f, 1f, Dark);
             RectTransform track = Rect(row, "Track", new Vector2(0.012f, 0.16f), new Vector2(0.988f, 0.84f));
-            var fill = Rect(track, "Fill", Vector2.zero, Vector2.one).gameObject.AddComponent<Image>();
-            fill.sprite = _round;
-            fill.type = Image.Type.Sliced;
-            fill.color = color;
-            fill.pixelsPerUnitMultiplier = 2.4f;
+            RectTransform fill = Filling(track, color);
             picture = Rect(row, "Icon", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
             picture.sizeDelta = new Vector2(74f, 74f);
             picture.anchoredPosition = new Vector2(-26f, 0f);
@@ -247,6 +268,17 @@ namespace Runner.Game
             edge.effectColor = new Color(0.02f, 0.035f, 0.06f, 0.95f);
             edge.effectDistance = new Vector2(4f, 4f);
             whole = row.gameObject;
+            return fill;
+        }
+
+        private RectTransform Filling(Transform track, Color color)
+        {
+            var fill = Rect(track, "Fill", Vector2.zero, Vector2.one).gameObject.AddComponent<Image>();
+            fill.sprite = _round;
+            fill.type = Image.Type.Sliced;
+            fill.color = color;
+            fill.pixelsPerUnitMultiplier = 2.4f;
+            fill.raycastTarget = false;
             return fill.rectTransform;
         }
 
@@ -308,18 +340,33 @@ namespace Runner.Game
             Charge(-1f);
         }
 
+        /// <summary>The title's line about this week: the best run so far (0 = none) and how long the course stays.</summary>
+        public void Week(int best, string left)
+        {
+            _week.text = (best > 0 ? "Best " + best + " m.  " : "") + "New course in " + left;
+        }
+
         public void ShowRun() { Show(null); }
 
         public void ShowPause() { Show(_pauseCard); }
 
-        public void ShowEnd(int score, string reason, string taunt, string best, bool record)
+        public void ShowEnd(int score, string reason, string taunt, string best, bool record, string other, int toBeat)
         {
             Show(_endCard);
             _endTitle.text = reason;
+            _endSwitchWords.text = other;
             _endScore.text = score + " m";
             _endWords.text = taunt;
             _endBest.text = best;
             _endBest.color = record ? Gold : Color.white;
+            _soClose.gameObject.SetActive(toBeat > 0);
+            if (toBeat <= 0) return;
+            float whole = Mathf.Max(score, toBeat), mark = toBeat / whole;
+            Fill(_soCloseFill, score / whole);
+            _soCloseMark.anchorMin = new Vector2(mark - 0.008f, -0.35f);
+            _soCloseMark.anchorMax = new Vector2(mark + 0.008f, 1.35f);
+            // Only ever the true distance.
+            if (!record && toBeat - score <= toBeat / 5) _endBest.text = score == toBeat ? "Level with your best!" : "Only " + (toBeat - score) + " m from your best!";
         }
 
         public bool SettingsOpen { get { return _settingsCard.gameObject.activeSelf; } }
@@ -356,6 +403,7 @@ namespace Runner.Game
             }
             // The second half of a double tap on Close must not start a run.
             if (Time.unscaledTime - _closedAt < 0.35f) return true;
+            if (On(_titleSwitch, at) || On(_endSwitch, at)) { Switched(); return true; }
             if (!On(_titleSettings, at) && !On(_endSettings, at) && !On(_pauseSettings, at)) return false;
             OpenSettings();
             if (Changed != null) Changed();
@@ -384,6 +432,15 @@ namespace Runner.Game
         }
 #endif
 
+#if UNITY_STANDALONE || UNITY_EDITOR
+        /// <summary>For the PC check: taps the middle of the Practice or Weekly course button now on show.</summary>
+        public bool PressSwitch()
+        {
+            RectTransform button = _titleSwitch.gameObject.activeInHierarchy ? _titleSwitch : _endSwitch;
+            return Tap(RectTransformUtility.WorldToScreenPoint(null, button.TransformPoint(button.rect.center)));
+        }
+#endif
+
         private static bool On(RectTransform area, Vector2 at)
         {
             if (!area.gameObject.activeInHierarchy) return false;
@@ -401,13 +458,23 @@ namespace Runner.Game
             _score.text = metres + " m";
         }
 
-        /// <summary>Bolt charge from 0 to 1. Below 0 hides the bar.</summary>
+        /// <summary>Bolt charge: 1 = full, up to 2 when held on to. Below 0 hides the bar.</summary>
         public void Charge(float amount)
         {
             if (_charge.activeSelf != amount >= 0f) _charge.SetActive(amount >= 0f);
             _amount = amount;
+            if (amount < 0f) RingWorth(0);
             Fill(_chargeFill, amount);
+            Fill(_extraFill, amount - 1f);
             _chargeColor.color = Color.Lerp(new Color(0.25f, 0.55f, 1f), new Color(0.75f, 0.93f, 1f), amount);
+        }
+
+        /// <summary>Shows how many times the usual metres the rings pay. 0 hides it.</summary>
+        public void RingWorth(int times)
+        {
+            if (times == _worthShown) return;
+            _worthShown = times;
+            _worth.text = times == 0 ? "" : times == 1 ? "x1" : times == 2 ? "x2" : "x3";
         }
 
         private static void Fill(RectTransform fill, float amount)

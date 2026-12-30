@@ -15,6 +15,15 @@ namespace Runner.Rules
 
     public enum RowKind { Obstacles, Gap, Corner }
 
+    public enum SparkKind
+    {
+        Plain = 0,
+        /// <summary>Worth more, but leads straight at something to jump or slide past.</summary>
+        Storm = 1,
+        /// <summary>A single, rare one.</summary>
+        Big = 2
+    }
+
     /// <summary>One thing to deal with: a row of obstacles, a gap, or a corner.</summary>
     public sealed class Row
     {
@@ -36,6 +45,9 @@ namespace Runner.Rules
         /// <summary>Sparks in the clear space before this row. All in one lane.</summary>
         public long[] SparksMm = NoSparks;
         public int SparkSlot;
+        public SparkKind SparkKind;
+        /// <summary>What each of them adds to the bolt.</summary>
+        public int SparkCharge;
         /// <summary>One bit for each spark already collected.</summary>
         public int SparksTaken;
 
@@ -83,6 +95,7 @@ namespace Runner.Rules
         private int _heading;
         private int _safeSlot = 1;
         private bool _afterCorner;
+        private int _linesSinceBig;
 
         public Course(ulong seed, Settings settings)
         {
@@ -140,24 +153,48 @@ namespace Runner.Rules
             bool wanted = _sparkDice.Range(1, 100) <= _s.SparkLinePercent;
             int slot = _sparkDice.Range(0, 2);
             int place = _sparkDice.Range(0, 100);
-            if (!wanted) return;
+            bool big = _sparkDice.Range(1, 100) <= _s.BigSparkPercent || _linesSinceBig >= _s.BigSparkAtLeastEvery;
+            bool storm = _sparkDice.Range(1, 100) <= _s.StormSparkPercent;
+            int look = _sparkDice.Range(0, 2);
+            // A rest is for gathering sparks.
+            if (!wanted && !_s.RestAt(row.StartMm)) return;
 
-            long length = (long)(_s.SparksInLine - 1) * _s.SparkSpacingMm;
+            int risky = big || !storm ? -1 : RiskySlot(row, look);
+            row.SparkKind = big ? SparkKind.Big : risky >= 0 ? SparkKind.Storm : SparkKind.Plain;
+            int count = big ? 1 : _s.SparksInLine;
+            long length = (long)(count - 1) * _s.SparkSpacingMm;
             long first = clearFrom + 1000;
-            long last = row.StartMm - DistanceFor(_s.SparkClearMs, clearFrom);
+            long last = row.StartMm - DistanceFor(risky >= 0 ? _s.StormSparkClearMs : _s.SparkClearMs, clearFrom);
             if (last - first < length) return;
 
-            first += (last - first - length) * place / 100;
-            row.SparkSlot = slot;
-            row.SparksMm = new long[_s.SparksInLine];
+            _linesSinceBig = big ? 0 : _linesSinceBig + 1;
+            // Storm sparks lead right up to the danger.
+            first += (last - first - length) * (risky >= 0 ? 100 : place) / 100;
+            row.SparkSlot = risky >= 0 ? risky : slot;
+            row.SparkCharge = big ? _s.BigSparkCharge : risky >= 0 ? _s.StormSparkCharge : _s.SparkCharge;
+            row.SparksMm = new long[count];
             for (int i = 0; i < row.SparksMm.Length; i++) row.SparksMm[i] = first + (long)i * _s.SparkSpacingMm;
+        }
+
+        /// <summary>A lane that can be passed, but not just run through, in a row that also has an empty lane. -1 if there is none.</summary>
+        private static int RiskySlot(Row row, int from)
+        {
+            if (row.Kind != RowKind.Obstacles) return -1;
+            bool free = false;
+            foreach (Hazard h in row.Hazards) if (h == Hazard.None) free = true;
+            for (int i = 0; free && i < 3; i++)
+            {
+                int slot = (from + i) % 3;
+                if (row.Hazards[slot] == Hazard.Low || row.Hazards[slot] == Hazard.High) return slot;
+            }
+            return -1;
         }
 
         private Row BuildRow(int index)
         {
             int wait = index == 0 ? _s.FirstObstacleMs
                      : _afterCorner ? _s.ClearAfterCornerMs
-                     : SpacingMs(_cursorMm);
+                     : SpacingMs(_cursorMm) * (_s.RestAt(_cursorMm) ? _s.RestSpacingPercent : 100) / 100;
             long start = _cursorMm + DistanceFor(wait, _cursorMm);
 
             var row = new Row();
@@ -172,7 +209,7 @@ namespace Runner.Rules
             }
 
             row.StartMm = start;
-            if (index > 0 && _dice.Range(1, 100) <= _s.GapPercent)
+            if (index > 0 && _dice.Range(1, 100) <= _s.GapPercent && !_s.RestAt(start))
             {
                 row.Kind = RowKind.Gap;
                 row.EndMm = start + (long)_s.SpeedAt(start) * _s.GapMs / 1000;
@@ -203,6 +240,8 @@ namespace Runner.Rules
             _afterCorner = true;
         }
 
+        private static int Percent(int value) { return value < 0 ? 0 : value > 100 ? 100 : value; }
+
         private void BuildObstacles(Row row)
         {
             row.Kind = RowKind.Obstacles;
@@ -212,8 +251,10 @@ namespace Runner.Rules
             if (_safeSlot < 0) _safeSlot = 0;
             if (_safeSlot > 2) _safeSlot = 2;
 
-            int safeEmpty = _s.Harder(_s.SafeLaneEmptyStartPercent, _s.SafeLaneEmptyTopPercent, row.StartMm);
-            int otherEmpty = _s.Harder(_s.OtherLaneEmptyStartPercent, _s.OtherLaneEmptyTopPercent, row.StartMm);
+            bool rest = _s.RestAt(row.StartMm);
+            int shift = _s.WaveShift(row.StartMm);
+            int safeEmpty = rest ? 100 : Percent(shift + _s.Harder(_s.SafeLaneEmptyStartPercent, _s.SafeLaneEmptyTopPercent, row.StartMm));
+            int otherEmpty = rest ? _s.RestLaneEmptyPercent : Percent(shift + _s.Harder(_s.OtherLaneEmptyStartPercent, _s.OtherLaneEmptyTopPercent, row.StartMm));
             bool empty = true;
             for (int slot = 0; slot < 3; slot++)
             {

@@ -13,7 +13,7 @@ namespace Runner.Game
         public readonly Mesh[] Tiles = new Mesh[4];
         public readonly Mesh Corner, SignLeft, SignRight, Lip, Bridge, Lantern, Bush, Flag;
         public readonly Mesh Low, High, Block;
-        public readonly Mesh Spark, Ring;
+        public readonly Mesh Spark, StormSpark, BigSpark, Ring;
         public readonly Mesh[] Villages = new Mesh[3];
         public readonly Mesh Cliff, Mill, Sails, Tree, Balloon, Kite, Islet, Lighthouse;
 
@@ -32,7 +32,9 @@ namespace Runner.Game
             Low = Barrier();
             High = Laundry();
             Block = Shed();
-            Spark = Star();
+            Spark = Star("spark", 1f, Shapes.Spark, Shapes.Edge);
+            StormSpark = Star("storm spark", 1.5f, Shapes.Storm, Color.white);
+            BigSpark = Star("big spark", 2.3f, Shapes.Spark, Shapes.Edge);
             Ring = new Sculpt().Paint(Shapes.Ring, 0.55f).Hoop(1.3f, 0.045f, 36, 6).Done("ring");
             _worn = true;
             for (int i = 0; i < Villages.Length; i++) Villages[i] = Village(i);
@@ -260,6 +262,13 @@ namespace Runner.Game
                     float x = i * 0.70f;
                     s.Bar(x - 0.23f, -0.17f, x, 0.11f, 0.13f, face * 0.075f, 0.03f).Bar(x + 0.23f, -0.17f, x, 0.11f, 0.13f, face * 0.075f, 0.03f);
                 }
+                if (face < 0)
+                {
+                    s.Stuff(Sculpt.Of.Canvas).Paint(Rgb(0xE8D9A0), 0.40f);
+                    s.At(0f, 0.66f, face * 0.20f, face * 9f, 0f, face * 0.8f).Wear(0f, 0f, -0.041f, 2.26f, 0.30f, 0.034f, 1);
+                    s.At(0f, 0.35f, face * 0.25f, face * 9f, 0f, face * -0.5f).Wear(0f, 0f, -0.041f, 2.22f, 0.31f, 0.030f, 2);
+                    s.At(0f, 0.52f, face * 0.228f, face * 9f, 0f, 0f);
+                }
                 s.Stuff(Sculpt.Of.Iron).Paint(Rgb(0x3A3F46));
                 for (int side = -1; side <= 1; side += 2) s.Box(side * 1.07f, 0.0f, face * 0.03f, 0.07f, 0.62f, 0.05f);
             }
@@ -288,7 +297,7 @@ namespace Runner.Game
                 float over = Mathf.Clamp01(Mathf.Abs(b - 0.5f) / 0.06f), fold = Mathf.Sin(a * 19f + face * 1.3f) * 0.6f + Mathf.Sin(a * 33f + 2f) * 0.3f;
                 return new Vector3(x + 0.02f * down * Mathf.Sin(a * 40f), Mathf.Lerp(2.86f - 0.05f * over * over, hem, down) - 0.05f * Mathf.Sin(a * Mathf.PI) * (1f - down), face * (0.09f * over + 0.21f * Mathf.Sqrt(down) + 0.055f * fold * down));
             };
-            s.Stuff(Sculpt.Of.Cloth).Paint(Shapes.High, 0.22f);
+            s.Stuff(Sculpt.Of.Sail).Paint(Shapes.High, 0.22f);
             s.Sheet(22, 14, cloth, (a, b) => b < 0.42f ? Vector3.back : b > 0.58f ? Vector3.forward : Vector3.up);
             s.Paint(Shade(Shapes.High, 0.45f)).Sheet(11, 14, cloth, (a, b) => b < 0.42f ? Vector3.forward : b > 0.58f ? Vector3.back : Vector3.down);
             s.Stuff(Sculpt.Of.Canvas).Paint(Shapes.Edge, 0.42f);
@@ -340,12 +349,19 @@ namespace Runner.Game
                 s.Stuff(Sculpt.Of.Iron).Paint(iron);
                 foreach (int side in new[] { -1, 1 }) s.Box(side * 0.6f, 0.38f, z + face * 0.034f, 0.05f, 0.05f, 0.01f).Box(side * 0.6f, 1.46f, z + face * 0.034f, 0.05f, 0.05f, 0.01f);
             }
+            // Paint rubbed off along the front edges, where cargo has scraped past for years.
+            s.Stuff(Sculpt.Of.Canvas).Paint(Rgb(0xC99478), 0.30f);
+            for (int side = -1; side <= 1; side += 2) s.Wear(side * 1.05f, 0.98f, -0.503f, 0.17f, 1.90f, 0.026f, side + 3);
+            s.Strip(new Vector3(-1.13f, 1.995f, -0.498f), Vector3.right * 2.26f, Vector3.down * 0.036f, 5);
+            s.Paint(Rgb(0xE0A584), 0.38f);
+            for (int side = -1; side <= 1; side += 2)
+                s.Strip(new Vector3(side * 1.225f, 1.995f, -0.512f), new Vector3(side * -1.225f, 0.446f, 0f), new Vector3(0f, -0.045f, 0f), side + 9);
             s.Stuff(Sculpt.Of.Plain);
             return s.Done("shed");
         }
 
         /// <summary>A splinter of golden lightning, two crooked blades crossed so it shows from every side.</summary>
-        private static Mesh Star()
+        private static Mesh Star(string name, float size, Color color, Color core)
         {
             var s = new Sculpt();
             for (int k = 0; k < 2; k++)
@@ -353,14 +369,14 @@ namespace Runner.Game
                 s.At(0f, 0f, 0f, 0f, k * 90f, 0f);
                 for (int layer = 0; layer < 2; layer++)
                 {
-                    s.Paint(layer == 0 ? Shapes.Spark : Shapes.Edge, layer == 0 ? 0.75f : 1f);
+                    s.Paint(layer == 0 ? color : core, layer == 0 ? 0.75f : 1f);
                     float w = layer == 0 ? 1f : 0.45f, z = layer == 0 ? 0.045f : 0.06f;
-                    s.Slab(new[] { new Vector2(0.12f - 0.05f * w, 0.42f), new Vector2(0.12f + 0.03f * w, 0.42f), new Vector2(0.10f * w, 0.02f), new Vector2(-0.15f * w, -0.03f * w) }, 0f, z);
-                    s.Slab(new[] { new Vector2(-0.08f * w, 0.05f * w), new Vector2(0.17f * w, 0.05f * w), new Vector2(-0.10f, -0.42f) }, 0f, z);
+                    s.Slab(new[] { new Vector2(0.12f - 0.05f * w, 0.42f) * size, new Vector2(0.12f + 0.03f * w, 0.42f) * size, new Vector2(0.10f * w, 0.02f) * size, new Vector2(-0.15f * w, -0.03f * w) * size }, 0f, z * size);
+                    s.Slab(new[] { new Vector2(-0.08f * w, 0.05f * w) * size, new Vector2(0.17f * w, 0.05f * w) * size, new Vector2(-0.10f, -0.42f) * size }, 0f, z * size);
                 }
             }
             s.At(0f, 0f, 0f);
-            return s.Done("spark");
+            return s.Done(name);
         }
 
         // ------------------------------------------------------------ scenery
@@ -589,6 +605,8 @@ namespace Runner.Game
             // Two-coloured envelope, made in wedges.
             Color[] stripes = { Rgb(0xD9598C), Rgb(0xF3D3E4) };
             const int wedges = 12;
+            int skin = s.Count;
+            s.Stuff(Sculpt.Of.Cloth);
             float[] y = { -2.5f, -1.5f, 0f, 1.5f, 2.5f, 2.9f };
             float[] r = { 0.55f, 1.65f, 2.6f, 2.35f, 1.25f, 0.05f };
             for (int i = 0; i < wedges; i++)
@@ -602,6 +620,7 @@ namespace Runner.Game
                 }
                 s.Loft(outlines, y);
             }
+            s.LitFrom(skin, -2.6f, 2.4f, new Color(1f, 0.72f, 0.42f), 0.66f, 0.12f).Stuff(Sculpt.Of.Plain);
             s.Paint(Shapes.Warm, 1f).Pillar(0f, -2.62f, 0f, 0.4f, 0.52f, 0.14f, 8);
             s.Paint(Rgb(0xE6C79A));
             for (int i = 0; i < 4; i++) s.At((i % 2 - 0.5f) * 0.8f, -3.2f, (i / 2 - 0.5f) * 0.8f).Box(0f, 0f, 0f, 0.05f, 1.3f, 0.05f);

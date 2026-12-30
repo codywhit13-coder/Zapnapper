@@ -58,7 +58,7 @@ namespace Runner.Game
 
         private Vector3 Scatter(float by) { return new Vector3(Dice(-by, by), Dice(-by, by), Dice(-by, by)); }
 
-        /// <summary>charge 0 to 1. gloom 1 = back in the cloud's grip, and dimmer for it. calm = Reduced motion.</summary>
+        /// <summary>charge 0 to 1, or up to 2 when held past full. gloom 1 = back in the cloud's grip, and dimmer for it. calm = Reduced motion.</summary>
         public void Animate(float charge, float gloom, float dt, bool calm)
         {
             _time += dt;
@@ -76,9 +76,10 @@ namespace Runner.Game
             float follow = 1f - Mathf.Exp(-dt * (calm ? 9f : 70f));
             for (int i = 0; i < Points; i++) _now[i] = Vector3.Lerp(_now[i], _goal[i], follow);
             _line.SetPositions(_now);
-            _line.widthMultiplier = Mathf.Lerp(0.26f, 0.40f, charge);
+            float extra = Mathf.Clamp01(charge - 1f);       // held on to past full
+            _line.widthMultiplier = Mathf.Lerp(0.26f, 0.40f, charge) * (1f + 0.3f * extra);
             _glow.SetFloat("_Power", power);
-            transform.localScale = Vector3.one * Mathf.Lerp(0.86f, 1.12f, charge);
+            transform.localScale = Vector3.one * Mathf.Lerp(0.86f, 1.12f, charge) * (1f + 0.16f * extra);
 
             for (int i = 0; i < _arcs.Length; i++)
             {

@@ -243,7 +243,10 @@ def body_weights(p, who):
     x, y, z = p.T; w = np.zeros((len(p), 13), np.float32); s = np.where(x < 0, 0, 1)
     row = np.arange(len(p)); sh = np.stack([along(-1, 0), along(1, 0)])[s]
     t = (p - sh) @ np.array([0, OUTWARD[1], 0], np.float32) + np.abs(p[:, 0] - sh[:, 0]) * OUTWARD[0] * np.where(np.abs(x) > SHOULDER[0], 1, -1)
-    out = np.where((np.abs(x) > 0.11) & (y > 1.0), smooth(-0.055, 0.075, t), 0); fore = smooth(0.235, 0.345, t)
+    # only what lies close round the arm goes with it: the sides of the chest belong to the chest
+    way = np.stack([along(-1, 1) - along(-1, 0), along(1, 1) - along(1, 0)])[s]; off = p - sh
+    round_arm = length(off - (off * way).sum(-1, keepdims=True) * way)
+    out = smooth(-0.055, 0.075, t) * smooth(0.120, 0.082, round_arm); fore = smooth(0.235, 0.345, t)
     up = smooth(0.95, 1.08, y); leg = smooth(0.97, 0.83, y); shin = smooth(0.565, 0.455, y)
     w[row, TORSO] = up * (1 - out); w[row, HIPS] = (1 - up) * (1 - leg)
     w[row, np.array([ARM_L, ARM_R])[s]] = up * out * (1 - fore); w[row, np.array([FORE_L, FORE_R])[s]] = up * out * fore
@@ -288,7 +291,7 @@ def head_weights(p, who):
 
 def hand(side, fist):
     c = along(side, 0.60); right = np.array([side * OUTWARD[0], OUTWARD[1], 0], np.float32); fwd = V(0, 0, 1); palm = np.cross(right, fwd)
-    frame = np.stack([right, palm * side, fwd], 1)      # along the arm, palm inwards, thumb forwards
+    frame = np.stack([right, palm * -side, fwd], 1)     # along the arm, away from the palm, thumb forwards
     def shape(p):
         q = (p - c) @ frame; m = {}
         g = blend(box(q, (-0.005, 0, 0), (0.042, 0.018, 0.040), 0.016), cone(q, (-0.085, 0, 0), (-0.03, 0, 0), 0.034, 0.026), 0.02)
@@ -308,6 +311,20 @@ def hand(side, fist):
         return m
     return shape, c
 
+def ease_seams(p, n, t, c, who):
+    """Where two materials meet, such as a strap on the coat, the grid leaves saw teeth. Evens them out."""
+    e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]); e = np.concatenate([e, e[:, ::-1]])
+    many = np.bincount(e[:, 0], minlength=len(p)).astype(np.float32)[:, None]
+    def around(v):
+        s = np.zeros_like(v)
+        for k in range(v.shape[1]): s[:, k] = np.bincount(e[:, 0], v[e[:, 1], k], len(v))
+        return s / np.maximum(many, 1)
+    seam = np.zeros(len(p), np.float32); np.maximum.at(seam, e[:, 0], (who[e[:, 0]] != who[e[:, 1]]).astype(np.float32))
+    seam = np.maximum(seam, 0.6 * (around(seam[:, None])[:, 0] > 0))[:, None]
+    for k in range(4): p = p + (around(p) - p) * seam * 0.6; n = n + (around(n) - n) * seam * 0.6
+    c = c + (around(c) - c) * seam * 0.35
+    return p, n / np.maximum(length(n), 1e-6)[:, None], c
+
 def dressed(parts, low, high, step, weigh, reach=0.10):
     whole = lambda p: parts(p)
     p, n, t = mesh(lambda q: whole(q)[0], low, high, step)
@@ -321,6 +338,7 @@ def dressed(parts, low, high, step, weigh, reach=0.10):
         d = length(p[:, :2] - np.where(p[:, :1] < 0, V(-0.030, 1.667), V(0.030, 1.667))); eye = who == EYE
         c[eye & (d < 0.0068), :3] = (0.16, 0.27, 0.32); c[eye & (d < 0.0034), :3] = 0.01
     b, w = pick(weigh(p, who))
+    if parts is body_whole: p, n, c = ease_seams(p, n, t, c, who)
     return p, n, t, c, b, w
 
 def thief():

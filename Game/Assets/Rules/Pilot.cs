@@ -22,6 +22,9 @@ namespace Runner.Rules
         /// <summary>How often a corner is missed on purpose.</summary>
         public int ForgetCornerPercent;
 
+        /// <summary>Goes for storm sparks and takes the danger behind them, instead of the easy lane.</summary>
+        public bool Bold;
+
         public Pilot(Run run, Settings settings, int sloppySteps, ulong seed)
         {
             _run = run;
@@ -48,7 +51,8 @@ namespace Runner.Rules
             long perStep = _run.SpeedMmPerSec / Settings.StepsPerSecond;
             long stepsAway = (row.StartMm - _run.PositionMm) / perStep + _error;
 
-            if (stepsAway > 36 && NextSpark(row)) SteerTo(row.SparkSlot);
+            bool dare = Bold && row.SparkKind == SparkKind.Storm && row.SparksMm.Length > 0 && !row.Cleared;
+            if ((stepsAway > 36 || dare && stepsAway > 14) && NextSpark(row)) SteerTo(row.SparkSlot);
             if (row.Cleared) return;
 
             if (row.Kind == RowKind.Corner)
@@ -65,7 +69,7 @@ namespace Runner.Rules
             }
 
             int slot = _run.TargetLane + 1;
-            if (stepsAway > 0 && stepsAway <= 32)
+            if (stepsAway > 0 && stepsAway <= 32 && !(dare && slot == row.SparkSlot))
             {
                 int best = BestSlot(row, slot);
                 if (best != slot)

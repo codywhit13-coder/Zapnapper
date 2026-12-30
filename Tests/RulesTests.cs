@@ -36,14 +36,17 @@ public static class RulesTests
         Test("Head-on hit ends the run", HeadOn);
         Test("Side clip is a stumble, second within 8 s is caught", SideClip);
         Test("A second stumble after 8 s is forgiven", StumbleExpires);
-        Test("Sparks add 2, near misses 8 and perfect turns 10, up to 100", ChargeAmounts);
+        Test("Sparks add 2, storm sparks 6, a big one 40, near misses 8, perfect turns 10, up to 200", ChargeAmounts);
+        Test("A stumble spills what is above a full bolt, and nothing else", Spills);
+        Test("Every wave builds up and ends in a real rest", Waves);
         Test("A last-moment dodge is a near miss, an early one is not", NearMisses);
         Test("Wiggling beside an obstacle or sliding twice earns nothing", NoFarming);
         Test("Turns just after a landing pay once and never while in the air", TurnsAfterLanding);
         Test("A full bolt turns the next jump into a 4-second glide, then it is empty", GlideBasics);
-        Test("Each ring is worth 25 m and never changes your speed", RingScores);
+        Test("Rings pay 25 m, twice or three times that for a bolt held longer, and never change your speed", RingScores);
         Test("The course gets harder, then stays steady", GetsHarder);
         Test("Edited replays are refused or score differently", EditedReplays);
+        Test("Weeks change on Monday 00:00 UTC and each has its own fixed course", Weeks);
         Test("Broken settings files are refused with a clear message", BadSettings);
     }
 
@@ -53,6 +56,8 @@ public static class RulesTests
         Test("Course: clear warning time, always a passable lane, never crosses itself", CourseIsFair);
         Test("Every glide lands safely, wherever it starts, even with no swipes after", SafeLandings);
         Test("Simulated player gets 20,000 m on 300 courses with no stumbles", SafeRoute);
+        Test("Every weekly course for ten years: 20,000 m with no stumbles", WeeklyRoutes);
+        Test("Storm sparks can always be taken: a bold player gets 20,000 m with no stumbles", BoldRoute);
         Test("A slower, human-like player also survives 20,000 m", HumanLike);
         Test("Replays give the same score, step for step", Replays);
     }
@@ -278,28 +283,35 @@ public static class RulesTests
 
     private static void ChargeAmounts()
     {
-        int sparks = 0, near = 0, turns = 0, full = 0;
+        int sparks = 0, near = 0, turns = 0, full = 0, storm = 0, big = 0;
         for (ulong seed = 1; seed <= 40; seed++)
         {
             var run = new Run(seed, S);
             var pilot = new Pilot(run, S, 3, seed);
+            pilot.Bold = seed % 2 == 0;
             while (run.Metres < 1500 && run.End == RunEnd.None)
             {
                 pilot.Think();
                 int before = run.Charge;
                 run.Step();
                 StepEvents e = run.Events;
-                if ((e & StepEvents.GlideStarted) != 0) { Check(before == 100 && run.Charge == 0, "glide used " + before); continue; }
+                if ((e & StepEvents.GlideStarted) != 0) { Check(before >= 100 && run.Charge == 0, "glide used " + before); continue; }
                 int gain = 0;
-                if ((e & StepEvents.SparkTaken) != 0) { gain += 2; sparks++; }
+                if ((e & StepEvents.StormSparkTaken) != 0) { gain += 6; storm++; }
+                else if ((e & StepEvents.BigSparkTaken) != 0) { gain += 40; big++; }
+                else if ((e & StepEvents.SparkTaken) != 0) { gain += 2; sparks++; }
                 if ((e & StepEvents.NearMiss) != 0) { gain += 8; near++; }
                 if ((e & StepEvents.PerfectTurn) != 0) { gain += 10; turns++; }
-                Check(run.Charge == Math.Min(100, before + gain), "charge went from " + before + " to " + run.Charge + ", expected +" + gain);
-                Check(((e & StepEvents.BoltFull) != 0) == (before < 100 && run.Charge == 100), "wrong bolt-full event");
-                if (run.Charge == 100) full++;
+                int expected = Math.Min(200, before + gain);
+                if ((e & StepEvents.ChargeSpilled) != 0) expected = 100;
+                Check(run.Charge == expected, "charge went from " + before + " to " + run.Charge + ", expected +" + gain);
+                Check(((e & StepEvents.BoltFull) != 0) == (before < 100 && run.Charge >= 100), "wrong bolt-full event");
+                if ((e & StepEvents.ChargeSpilled) == 0)
+                    Check(((e & StepEvents.RingsRaised) != 0) == (before < 150 && run.Charge >= 150 || before < 200 && run.Charge >= 200), "wrong rings-raised event");
+                if (run.Charge >= 100) full++;
             }
         }
-        Check(sparks > 500 && near > 5 && turns > 0 && full > 0, "too few to test: " + sparks + " sparks, " + near + " near misses, " + turns + " perfect turns");
+        Check(sparks > 500 && near > 5 && turns > 0 && full > 0 && storm > 20 && big > 5, "too few to test: " + storm + " storm, " + big + " big, " + sparks + " sparks, " + near + " near misses, " + turns + " perfect turns");
 
         foreach (int ms in new[] { 400, 60 })
         {
@@ -444,15 +456,24 @@ public static class RulesTests
     {
         Settings quick = QuickCharge();
         var run = new Run(3, quick);
-        int rings = 0, glides = 0;
+        int rings = 0, glides = 0, bonus = 0, charge = 0;
+        var worths = new int[4];
         PlayUntil(run, new Pilot(run, quick, 0, 0), delegate
         {
-            if ((run.Events & StepEvents.RingTaken) != 0) rings++;
+            if ((run.Events & StepEvents.GlideStarted) != 0)
+            {
+                int worth = charge >= 200 ? 3 : charge >= 150 ? 2 : 1;
+                Check(run.Glide.RingWorth == worth, "a bolt of " + charge + " made rings worth x" + run.Glide.RingWorth);
+                worths[worth]++;
+            }
+            charge = run.Charge;
+            if ((run.Events & StepEvents.RingTaken) != 0) { rings++; bonus += 25 * run.Glide.RingWorth; }
             if ((run.Events & StepEvents.GlideEnded) != 0) glides++;
-            Check(run.Score == run.Metres + rings * 25, "score " + run.Score + " with " + rings + " rings at " + run.Metres + " m");
+            Check(run.Score == run.Metres + bonus, "score " + run.Score + " with " + rings + " rings at " + run.Metres + " m");
             Check(run.SpeedMmPerSec == quick.SpeedAt(run.PositionMm), "bonus changed the speed");
-            return run.Metres >= 5000;
+            return run.Metres >= 12000;
         });
+        Check(worths[1] > 0 && worths[2] > 0 && worths[3] > 0, "not every ring worth came up: " + string.Join(",", worths));
         Check(glides > 5 && rings >= glides * 5, "only " + rings + " rings in " + glides + " glides");
     }
 
@@ -466,7 +487,7 @@ public static class RulesTests
             {
                 if (course[i].Kind != RowKind.Obstacles) continue;
                 long m = course[i].StartMm / 1000;
-                int zone = m < 500 ? 0 : m >= 3000 && m < 6000 ? 1 : m >= 6000 ? 2 : -1;
+                int zone = m < 500 ? 0 : m >= 2400 && m < 5600 ? 1 : m >= 5600 && m < 8800 ? 2 : -1;     // whole waves
                 if (zone < 0) continue;
                 rows[zone]++;
                 foreach (Hazard h in course[i].Hazards) if (h != Hazard.None) blocked[zone]++;
@@ -546,7 +567,7 @@ public static class RulesTests
         {
             if (!Mine(seed)) continue;
             var course = new Course(seed, S);
-            int heading = 0;
+            int heading = 0, sinceBig = 0, lines = 0, storm = 0;
             long previousEnd = 0;
             bool afterCorner = false;
             for (int i = 0; previousEnd < 20000000; i++)
@@ -561,7 +582,22 @@ public static class RulesTests
                 Check(ms >= 870, "only " + ms + " ms between obstacles" + where);
 
                 foreach (long spark in row.SparksMm)
-                    Check(spark > previousEnd && (row.StartMm - spark) * 1000 / S.SpeedAt(row.StartMm) >= 480, "spark too close to something" + where);
+                    Check(spark > previousEnd && (row.StartMm - spark) * 1000 / S.SpeedAt(row.StartMm) >= (row.SparkKind == SparkKind.Storm ? 330 : 480), "spark too close to something" + where);
+                if (row.SparksMm.Length > 0)
+                {
+                    lines++;
+                    sinceBig = row.SparkKind == SparkKind.Big ? 0 : sinceBig + 1;
+                    Check(sinceBig <= S.BigSparkAtLeastEvery, "too long without a big spark" + where);
+                    Check(row.SparksMm.Length == (row.SparkKind == SparkKind.Big ? 1 : S.SparksInLine), "wrong number of sparks" + where);
+                }
+                if (row.SparksMm.Length > 0 && row.SparkKind == SparkKind.Storm)
+                {
+                    storm++;
+                    Hazard ahead = row.Hazards[row.SparkSlot];
+                    bool free = false;
+                    foreach (Hazard h in row.Hazards) free |= h == Hazard.None;
+                    Check(row.Kind == RowKind.Obstacles && free && (ahead == Hazard.Low || ahead == Hazard.High), "storm sparks without a danger to pass or a lane to refuse in" + where);
+                }
 
                 if (row.Kind == RowKind.Corner)
                 {
@@ -583,7 +619,125 @@ public static class RulesTests
                 afterCorner = row.Kind == RowKind.Corner;
                 previousEnd = row.EndMm;
             }
+            Check(storm * 100 / lines >= 6 && storm * 100 / lines <= 40, storm + " of " + lines + " lines are storm sparks, seed " + seed);
         }
+    }
+
+    private const long Jan2027 = 1798761600000L;    // Friday 1 January 2027, 00:00 UTC
+
+    private static void Weeks()
+    {
+        const long day = 24L * 60 * 60 * 1000;
+        long week = Weekly.WeekAt(Jan2027), monday = Jan2027 - 4 * day;
+        Check(week == 2973, "1 January 2027 is in week " + week);
+        Check(Weekly.StartsAt(week) == monday, "the week does not start on Monday 28 December 2026");
+        for (int hour = 0; hour < 7 * 24; hour++) Check(Weekly.WeekAt(monday + hour * day / 24) == week, "the week changed after " + hour + " hours");
+        Check(Weekly.WeekAt(monday - 1) == week - 1, "the week starts too early");
+        Check(Weekly.WeekAt(monday + 7 * day - 1) == week && Weekly.WeekAt(monday + 7 * day) == week + 1, "the week ends at the wrong time");
+        // A phone whose clock is far off must still get a course.
+        Check(Weekly.WeekAt(4 * day) == 0 && Weekly.WeekAt(4 * day - 1) == -1 && Weekly.WeekAt(-3 * day) == -1 && Weekly.WeekAt(-3 * day - 1) == -2, "weeks before 1970 are wrong");
+
+        var seen = new HashSet<ulong>();
+        for (long w = -100; w < 10000; w++) Check(seen.Add(Weekly.Seed(w)), "week " + w + " repeats a course");
+        // Fixed for good: phones and the server must agree for ever.
+        Check(Weekly.Seed(2973) == 0x4FC22B8D5D6FF326UL, "the course of week 2973 changed: 0x" + Weekly.Seed(2973).ToString("X16"));
+    }
+
+    /// <summary>The brief: a simulated player proves each weekly course has a safe route for at least 20,000 m.</summary>
+    private static void WeeklyRoutes()
+    {
+        long first = Weekly.WeekAt(Jan2027);
+        for (int i = 0; i < 522; i++)
+        {
+            if (!Mine((ulong)i)) continue;
+            var run = new Run(Weekly.Seed(first + i), S);
+            bool stumbled = false;
+            PlayUntil(run, new Pilot(run, S, 0, 0), delegate
+            {
+                stumbled |= (run.Events & StepEvents.Stumbled) != 0;
+                return run.Metres >= 20000;
+            });
+            Check(!stumbled, "stumbled on the course of week " + (first + i));
+        }
+    }
+
+    private static void Spills()
+    {
+        Settings quick = QuickCharge();
+        int spilled = 0, kept = 0;
+        for (ulong seed = 1; seed <= 200; seed++)
+        {
+            var run = new Run(seed, quick);
+            int bumped = -1;
+            var pilot = new Pilot(run, quick, 0, 0);
+            while (run.End == RunEnd.None && run.Metres < 3000)
+            {
+                pilot.Think();
+                Row row = run.Course[run.NextRowIndex];
+                // Bump into things from the side now and then.
+                int here = run.TargetLane + 1;
+                if (!run.InAir && row.Kind == RowKind.Obstacles && run.PositionMm > row.StartMm + 300 && row.Index != bumped)
+                    for (int side = -1; side <= 1; side += 2)
+                        if (here + side >= 0 && here + side <= 2 && row.Hazards[here + side] == Hazard.Block)
+                        { bumped = row.Index; run.Input(side < 0 ? Swipe.Left : Swipe.Right); break; }
+                int before = run.Charge;
+                run.Step();
+                bool spill = (run.Events & StepEvents.ChargeSpilled) != 0;
+                if ((run.Events & StepEvents.Stumbled) == 0) { Check(!spill, "spilled without a stumble"); continue; }
+                Check(spill == before > 100, "stumbled with " + before + ", spilled: " + spill);
+                Check(run.Charge == Math.Min(before, 100) || (run.Events & (StepEvents.SparkTaken | StepEvents.NearMiss)) != 0, "a stumble left " + run.Charge + " of " + before);
+                if (spill) spilled++; else kept++;
+            }
+        }
+        Check(spilled > 10 && kept > 10, "too few to test: " + spilled + " spilled, " + kept + " kept");
+    }
+
+    private static void Waves()
+    {
+        const int wave = 800, rest = 110;
+        int[] hazards = new int[3], rows = new int[3];      // first half of the build-up, second half, rest
+        for (ulong seed = 1; seed <= 60; seed++)
+        {
+            var course = new Course(seed, S);
+            for (int i = 0; course[i].StartMm < 12000000; i++)
+            {
+                Row row = course[i];
+                if (row.StartMm < 2400000) continue;
+                int into = (int)(row.StartMm / 1000 % wave);
+                bool calm = into >= wave - rest;
+                Check(calm == S.RestAt(row.StartMm), "the rest is in the wrong place");
+                Check(!calm || row.Kind != RowKind.Gap, "a gap in a rest");
+                if (row.Kind != RowKind.Obstacles) continue;
+                int part = calm ? 2 : into < (wave - rest) / 2 ? 0 : 1;
+                rows[part]++;
+                bool free = false;
+                foreach (Hazard h in row.Hazards) if (h != Hazard.None) hazards[part]++; else free = true;
+                Check(!calm || free, "a rest without a free lane");
+            }
+        }
+        double begins = hazards[0] / (double)rows[0], peak = hazards[1] / (double)rows[1], calmed = hazards[2] / (double)rows[2];
+        Check(peak > begins + 0.15 && calmed < begins - 0.5, "obstacles per row: " + begins.ToString("0.00") + ", " + peak.ToString("0.00") + ", rest " + calmed.ToString("0.00"));
+    }
+
+    private static void BoldRoute()
+    {
+        int taken = 0;
+        for (ulong seed = 0; seed < 150; seed++)
+        {
+            if (!Mine(seed)) continue;
+            var run = new Run(seed * 104729 + 5, S);
+            var pilot = new Pilot(run, S, 0, 0);
+            pilot.Bold = true;
+            bool stumbled = false;
+            PlayUntil(run, pilot, delegate
+            {
+                stumbled |= (run.Events & StepEvents.Stumbled) != 0;
+                if ((run.Events & StepEvents.StormSparkTaken) != 0) taken++;
+                return run.Metres >= 20000;
+            });
+            Check(!stumbled, "stumbled on seed " + run.Seed);
+        }
+        Check(taken > 100, "only " + taken + " storm sparks taken");
     }
 
     private static void SafeRoute()

@@ -53,6 +53,13 @@ namespace Runner.Game
             Application.runInBackground = true;
             _sounds.Silent = true;
             enabled = false;                                // the check moves time forward itself
+            // Any error ends the check at once, instead of leaving the window open.
+            Application.logMessageReceived += (words, trace, kind) =>
+            {
+                if (kind != LogType.Exception) return;
+                File.WriteAllText(Path.Combine(_folder, "report.txt"), "PROBLEM: the check stopped: " + words + "\n" + _report);
+                Application.Quit(1);
+            };
             StartCoroutine(Check());
         }
 
@@ -71,6 +78,7 @@ namespace Runner.Game
             yield return Picture("01-title");
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-tune") >= 0) { Tune(); File.WriteAllText(Path.Combine(_folder, "tune.txt"), _report.ToString()); Application.Quit(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-motion") >= 0) { Motion(); File.WriteAllText(Path.Combine(_folder, "motion.txt"), _report.ToString()); Application.Quit(); yield break; }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-moves") >= 0) { yield return Moves(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-models") >= 0) { yield return CloseUps(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-film") >= 0) { yield return Film(); yield break; }
 
@@ -104,16 +112,22 @@ namespace Runner.Game
             yield return Until("25-touchdown", glide, r => r.GlideTick == _settings.GlideSteps - 3);
             yield return Until("26-landed", glide, r => r.Glide != null && !r.Gliding && r.PositionMm > r.Glide.LandMm + 3000);
 
+            // The special sparks, and a bolt held past full.
+            yield return GlideWhere("36-storm-sparks", r => r.Course[r.NextRowIndex].SparkKind == SparkKind.Storm && SparkAhead(r, 11000) && !r.Gliding);
+            yield return GlideWhere("37-big-spark", r => r.Course[r.NextRowIndex].SparkKind == SparkKind.Big && SparkAhead(r, 11000) && !r.Gliding);
+            yield return GlideWhere("38-held-on", r => r.RingWorth >= 2 && !r.InAir);
+            yield return GlideWhere("39-rest", r => _settings.RestAt(r.PositionMm) && _settings.RestAt(r.PositionMm + 60000) && !r.Gliding);
+
             // Glides that pass a corner, and one that lands where a gap used to be.
             yield return GlideWhere("27-glide-corner", r => r.Gliding && r.TurnReady);
             yield return GlideWhere("28-bridged-gap", r => r.Glide != null && !r.Gliding && NextKind(r) == RowKind.Gap
                 && r.Course[r.NextRowIndex].Cleared && r.Course[r.NextRowIndex].StartMm - r.PositionMm < 6000);
 
             // How the run ends, half a second and one and a half seconds in.
-            Scene stumble = FindStumble(new Scene { Seed = 3 });
+            Scene caught, stumble = FindStumble(out caught);
             Play(stumble);
             yield return Until("13-stumble", stumble, r => r.StumbleStepsLeft > 0 && r.StumbleStepsLeft < _settings.StumbleSteps - 20);
-            yield return Ending("14-caught", FindCaught(stumble));
+            yield return Ending("14-caught", caught);
             yield return Ending("15-crash", FindEnding(RunEnd.Crashed));
             yield return Ending("16-gap-fall", FindEnding(RunEnd.FellInGap));
             yield return Ending("17-missed-turn", FindEnding(RunEnd.MissedTurn));
@@ -125,15 +139,20 @@ namespace Runner.Game
 
             // The longest texts the game can show.
             _hud.Score(1234567);
-            _hud.ShowEnd(1234567, "Two stumbles. The cloud caught you.", "The Cloud: That looked very stationary.", "Best: 1234567 m", false);
+            _hud.ShowEnd(1234567, "Two stumbles. The cloud caught you.", "The Cloud: That looked very stationary.", "Best this week: 1234567 m", false, "Weekly course", 1500000);
             _hud.Readout("Storm test build    120 fps    slowest 1000 ms    20.0 m/s");
             yield return Picture("18-longest-text");
             _hud.OpenSettings();
             yield return Picture("30-settings");
+            _hud.ShowTitle("ZAPNAPPER");
+            _hud.Week(1234567, "59 minutes");
+            yield return Picture("31-title-longest");
+            yield return Weeks();
             _hud.ShowRun();
             _hud.Danger(1f);
-            _hud.Charge(1f);
-            _hud.Pop("Bolt full! Jump to glide", 1f);
+            _hud.Charge(1.75f);
+            _hud.Pop("Bolt full! Jump or wait", 1f);
+            _hud.RingWorth(3);
             yield return Picture("29-longest-pop");
 
             yield return Flicker();
@@ -225,6 +244,38 @@ namespace Runner.Game
             limbList.Sort();
             _report.AppendLine(string.Format(CultureInfo.InvariantCulture, "motion over {0} frames: sideways jolt {1:0.0} m/s, drawn at most {2:0.00} m from the rules; limb jolt worst {3:0}, usual {4:0}, one in a hundred {5:0} degrees/s; camera turn jolt {6:0} degrees/s",
                 limbList.Count, jolt, off, limb, limbs / limbList.Count, limbList[limbList.Count * 99 / 100], look));
+        }
+
+        /// <summary>
+        /// With -moves: a lane change, a jump and a slide on the empty first stretch, a picture every other step,
+        /// as the player sees it (g-) and from the side (s-).
+        /// </summary>
+        private IEnumerator Moves()
+        {
+            _hud.ShowRun();
+            var moves = new[] { Swipe.Right, Swipe.Up, Swipe.Down };
+            for (int m = 0; m < moves.Length; m++)
+            {
+                var scene = new Scene { Seed = 11 };
+                scene.Extra.Add(new RecordedSwipe { Step = 70, Swipe = moves[m] });
+                Prepare(scene.Seed);
+                StartRunning();
+                for (int i = 0; i < 70; i++) MoveOn(scene);
+                int each = m == 0 ? 2 : 4;
+                for (int k = 0; k < 13; k++)
+                {
+                    string name = moves[m] + "-" + k.ToString("00");
+                    yield return Picture("g-" + name);
+                    Transform eye = _view.transform;
+                    Vector3 road = new Vector3(_heroShape.position.x, 0f, _heroShape.position.z);
+                    eye.position = road + new Vector3(m == 0 ? 0f : 5.2f, 1.7f, m == 0 ? 5.2f : 0.3f);
+                    eye.LookAt(road + Vector3.up * (m == 1 ? 1.75f : 1.0f));
+                    _view.fieldOfView = m == 1 ? 55f : 40f;
+                    yield return Picture("s-" + name);
+                    for (int i = 0; i < each; i++) MoveOn(scene);
+                }
+            }
+            Application.Quit();
         }
 
         /// <summary>With -models: the thief from all sides, the cloud in each mood, and houses from near by.</summary>
@@ -332,7 +383,7 @@ namespace Runner.Game
             Prepare(5, true);
             _state = State.Title;
             _hud.ShowTitle("");
-            _runnerView.TitleCharge = 1f;
+            _runnerView.TitleCharge = 2f;
             var last = new float[across * down];        // brightness at the latest turning point
             var way = new int[across * down];
             var turns = new List<int>[across * down];
@@ -435,6 +486,84 @@ namespace Runner.Game
             _report.AppendLine(fault == null ? "sound: all clips found, three music layers in step" : "PROBLEM: " + fault);
         }
 
+        /// <summary>
+        /// Plays through a change of week with a pretend clock, touching the real buttons: the same course all week,
+        /// a new one on Monday, a run that began on Sunday still counted for Sunday, and practice kept apart.
+        /// </summary>
+        private IEnumerator Weeks()
+        {
+            var real = _clock;
+            long monday = Weekly.StartsAt(3000), now = monday - 7000;
+            string fault = null;
+            Action<bool, string> need = (ok, what) => { if (!ok && fault == null) fault = what; };
+            Action toEnd = () =>
+            {
+                for (int i = 0; i < 20000 && _run.End == RunEnd.None; i++) Advance(Tick);
+                for (int i = 0; i < 90; i++) Advance(Tick);
+                need(_state == State.Ended, "a run without swipes did not end");
+            };
+            _clock = () => now;
+            ShowTitle();
+            ulong sunday = _run.Seed;
+            need(sunday == Weekly.Seed(2999), "the title is not on the week's course");
+            yield return Picture("32-title-last-minute");
+            StartWeekly(true);
+            need(_run.Seed == sunday && _state == State.Running, "the run is not on the week's course");
+            now = monday + 1000;
+            toEnd();
+            int first = _run.Score;
+            need(_bests.Week(2999) == first && _bests.Week(3000) == 0, "a run from Sunday was counted for the wrong week");
+            StartWeekly(false);
+            need(_run.Seed == Weekly.Seed(3000) && _run.Seed != sunday, "Monday did not bring a new course");
+            for (int i = 0; i < 30; i++) Advance(Tick);
+            yield return Picture("33-new-weekly-course");
+            toEnd();
+            yield return Picture("34-weekly-end");
+            int second = _run.Score;
+            StartWeekly(false);
+            need(_run.Seed == Weekly.Seed(3000), "the course changed within the week");
+            _courseView.MarkBest(26);
+            for (int i = 0; i < 55; i++) Advance(Tick);
+            yield return Picture("40-best-marker");
+            toEnd();
+            need(!_record && _run.Score == second, "the same run on the same course scored differently");
+            yield return Picture("41-level-with-best");
+            need(_bests.Practice == 0, "a weekly run was counted as practice");
+            // A simulated player runs on past the place and the score of the best run.
+            StartWeekly(false);
+            _pilot = new Pilot(_run, _settings, 0, 0);
+            for (int i = 0; i < 2000 && _run.Score <= second; i++) { need(!_beaten, "a best was celebrated too early"); Advance(Tick); }
+            Advance(Tick);
+            need(_beaten && _bests.Week(3000) == second, "passing the best was not noticed, or a simulated run was saved");
+            yield return Picture("42-new-best");
+            // Without the simulated player the rest is a real run, so it counts.
+            _pilot = null;
+            toEnd();
+            need(_record && _run.Score > second && _bests.Week(3000) == _run.Score, "a new best was not saved");
+            second = _run.Score;
+            need(_hud.PressSwitch() && _state == State.Running && Practising, "the Practice button did not start practice");
+            ulong random = _run.Seed;
+            need(random != Weekly.Seed(3000), "practice ran the weekly course");
+            toEnd();
+            yield return Picture("35-practice-end");
+            need(_bests.Practice == _run.Score && _bests.Week(3000) == second, "practice was counted for the week");
+            StartPractice(false);
+            need(_run.Seed != random, "practice repeated a course");
+            toEnd();
+            need(_hud.PressSwitch() && !Practising && _run.Seed == Weekly.Seed(3000), "the Weekly course button did not go back");
+            // The title is left open while the week changes.
+            now = monday + Weekly.WeekMs - 1000;
+            ShowTitle();
+            now += 2000;
+            Advance(Tick);
+            StartWeekly(true);
+            need(_run.Seed == Weekly.Seed(3001), "a title left open over the change ran the old course");
+            ShowTitle();
+            need(_hud.PressSwitch() && _state == State.Running && Practising, "the title's Practice button did not work");
+            _clock = real;
+            _report.AppendLine(fault == null ? "weekly: same course all week, new one on Monday, bests kept apart, buttons work" : "PROBLEM: " + fault);
+        }
+
         private static bool SparkAhead(Run run, int mm)
         {
             Row row = run.Course[run.NextRowIndex];
@@ -531,15 +660,18 @@ namespace Runner.Game
             throw new Exception("No run found that ends with " + wanted);
         }
 
-        private Scene FindStumble(Scene start)
+        /// <summary>A course with a clumsy swipe that stumbles, and a second one soon after that is caught.</summary>
+        private Scene FindStumble(out Scene caught)
         {
-            return AddSwipe(start, 180, 1500, r => r.StumbleStepsLeft > 0 && r.End == RunEnd.None);
-        }
-
-        private Scene FindCaught(Scene stumble)
-        {
-            int from = stumble.Extra[0].Step + 40;
-            return AddSwipe(stumble, from, from + 420, r => r.End == RunEnd.CaughtByCloud);
+            for (ulong seed = 3; seed < 60; seed++)
+            {
+                Scene stumble = AddSwipe(new Scene { Seed = seed }, 180, 900, r => r.StumbleStepsLeft > 0 && r.End == RunEnd.None);
+                if (stumble == null) continue;
+                int from = stumble.Extra[0].Step + 40;
+                caught = AddSwipe(stumble, from, from + 420, r => r.End == RunEnd.CaughtByCloud);
+                if (caught != null) return stumble;
+            }
+            throw new Exception("No clumsy swipes found");
         }
 
         private Scene AddSwipe(Scene scene, int from, int to, Func<Run, bool> wanted)
@@ -552,7 +684,7 @@ namespace Runner.Game
                     tried.Extra.Add(new RecordedSwipe { Step = step, Swipe = (Swipe)side });
                     if (wanted(Simulate(tried, step + 40, wanted))) return tried;
                 }
-            throw new Exception("No clumsy swipe found");
+            return null;
         }
 
         // -------------------------------------------------------- pictures

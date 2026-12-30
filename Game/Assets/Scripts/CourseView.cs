@@ -16,6 +16,8 @@ namespace Runner.Game
             public double EndMetres;
             public GameObject Box;
             public Row Hazard;          // the row this is an obstacle of, or null
+            public Hazard Kind;
+            public float HalfLength;    // of an obstacle
         }
 
         private struct SparkBox
@@ -35,8 +37,9 @@ namespace Runner.Game
         private struct Lamp
         {
             public double At;
-            public Vector3 Light, Pool;
+            public Vector3 Light, Pool, Foot;
             public Color Color;
+            public bool Post;           // a street lamp, which lights the stones around it
         }
 
         private const float PopTime = 0.3f;
@@ -71,8 +74,15 @@ namespace Runner.Game
             _width = _lane * 3f;
         }
 
-        public void Begin(Course course, ulong seed)
+        /// <summary>On while the title is shown. A spark near its camera would fill the screen, so they wait, then grow.</summary>
+        public bool Posing;
+        private float _awake = 1f;
+
+        public void Begin(Course course, ulong seed, bool title)
         {
+            MarkBest(0);
+            Posing = title;
+            _awake = title ? 0f : 1f;
             while (_pieces.Count > 0) _shapes.Return(_pieces.Dequeue().Box);
             _lamps.Clear();
             _sparks.Clear();
@@ -110,14 +120,39 @@ namespace Runner.Game
         public void Animate(double runnerMetres, float time, float dt)
         {
             _scenery.Animate(time);
+            DrawBest(runnerMetres);
+            ShadeObstacles(runnerMetres);
+            int lit = 0;
             foreach (Lamp lamp in _lamps)
             {
                 float flicker = 0.9f + 0.1f * Mathf.Sin(time * 7f + (float)lamp.At);
+                if (lamp.Post && lamp.At < runnerMetres + 70)
+                {
+                    _effects.Shade(lamp.Foot + Vector3.left * 0.45f, lamp.Foot + Vector3.right * 0.45f, 0.45f, 0.75f);
+                    if (lit < 8)
+                    {
+                        // Fades in far ahead and out behind the camera, so no lamp switches on or off in view.
+                        float on = Mathf.Clamp01((float)(runnerMetres + 70 - lamp.At) / 20f) * Mathf.Clamp01((float)(lamp.At - runnerMetres + 9) / 2.5f);
+                        int four = lit / 4, one = lit % 4;
+                        _lampX[four][one] = lamp.Light.x;
+                        _lampY[four][one] = lamp.Light.y;
+                        _lampZ[four][one] = lamp.Light.z;
+                        _lampOn[four][one] = LampStrength * flicker * on;
+                        lit++;
+                    }
+                }
                 _effects.Glow(lamp.Light, 1.25f, lamp.Color, 0.5f * flicker);
                 _effects.Ground(lamp.Pool, 2.3f, lamp.Color, 0.30f * flicker, true);
                 _effects.Shine(lamp.Pool, 3.0f, 0.24f, lamp.Color, 0.55f * flicker);
             }
 
+            for (; lit < 8; lit++) _lampOn[lit / 4][lit % 4] = 0f;
+            Shader.SetGlobalVectorArray("_LampX", _lampX);
+            Shader.SetGlobalVectorArray("_LampY", _lampY);
+            Shader.SetGlobalVectorArray("_LampZ", _lampZ);
+            Shader.SetGlobalVectorArray("_LampOn", _lampOn);
+
+            _awake = Posing ? 0f : Mathf.MoveTowards(_awake, 1f, dt / 0.5f);
             for (int i = _sparks.Count - 1; i >= 0; i--)
             {
                 SparkBox s = _sparks[i];
@@ -130,9 +165,23 @@ namespace Runner.Game
                     float phase = time * 3f + s.Bit * 0.7f;
                     s.Box.localRotation = Quaternion.Euler(0f, time * 170f + s.Bit * 40f, 0f);
                     Vector3 at = s.Box.localPosition;
-                    at.y = 0.95f + 0.1f * Mathf.Sin(phase);
+                    SparkKind kind = s.Row.SparkKind;
+                    at.y = (kind == SparkKind.Big ? 1.25f : 0.95f) + 0.1f * Mathf.Sin(phase);
                     s.Box.localPosition = at;
-                    _effects.Glow(at, 0.62f, Shapes.Spark, 0.55f);
+                    s.Box.localScale = Vector3.one * _awake;
+                    if (_awake <= 0f) continue;
+                    if (kind == SparkKind.Plain) _effects.Glow(at, 0.62f * _awake, Shapes.Spark, 0.55f);
+                    else if (kind == SparkKind.Storm)
+                    {
+                        _effects.Glow(at, 0.95f * _awake, Shapes.Storm, 0.7f);
+                        if (s.Row.SparksMm[s.Bit] / 1000.0 < runnerMetres + 60) Halo(at, 0.42f, time, s.Bit, new Color(2.4f, 1.3f, 4.2f, 0f));
+                    }
+                    else
+                    {
+                        _effects.Glow(at, 2.0f * _awake, Shapes.Spark, 0.7f);
+                        _effects.Ground(new Vector3(at.x, 0.03f, at.z), 2.6f, Shapes.Spark, 0.45f, true);
+                        if (s.Row.SparksMm[0] / 1000.0 < runnerMetres + 70) Halo(at, 0.95f, time, 0, new Color(4.2f, 2.9f, 0.9f, 0f));
+                    }
                 }
             }
 
@@ -170,6 +219,83 @@ namespace Runner.Game
                 if (p.y < -3.2f) piece.Box.SetActive(false);
             }
             if (_sink >= 0f && (_sink += dt) > SinkTime) _sink = -1f;
+        }
+
+        private const float LampStrength = 5f;
+        private readonly Vector4[] _lampX = new Vector4[2], _lampY = new Vector4[2], _lampZ = new Vector4[2], _lampOn = new Vector4[2];
+
+        /// <summary>Soft dark ground where obstacles stand on it, so that they do not seem to float.</summary>
+        private void ShadeObstacles(double runnerMetres)
+        {
+            foreach (Piece piece in _pieces)
+            {
+                if (piece.Kind == Hazard.None || piece.EndMetres > runnerMetres + 85 || !piece.Box.activeSelf) continue;
+                Transform box = piece.Box.transform;
+                Vector3 p = box.localPosition;
+                float strength = Mathf.Clamp01(1f + p.y);        // gone once it has dropped away
+                if (strength <= 0f) continue;
+                p.y = 0.025f;
+                Vector3 right = box.localRotation * Vector3.right, on = box.localRotation * Vector3.forward * piece.HalfLength;
+                if (piece.Kind == Hazard.Block)
+                {
+                    _effects.Shade(p - on - right * 1.75f, p - on + right * 1.75f, 0.75f, 0.92f * strength);
+                    for (int side = -1; side <= 1; side += 2)
+                        _effects.Shade(p + right * (side * 1.08f) - on * 1.4f, p + right * (side * 1.08f) + on * 1.4f, 0.6f, 0.85f * strength);
+                }
+                else if (piece.Kind == Hazard.Low) _effects.Shade(p - right * 1.7f, p + right * 1.7f, 0.95f, 0.85f * strength);
+                else
+                    for (int side = -1; side <= 1; side += 2)
+                        _effects.Shade(p + right * (side * 1.16f - 0.6f), p + right * (side * 1.16f + 0.6f), 0.7f, 0.8f * strength);
+            }
+        }
+
+        /// <summary>A few short arcs that circle a special spark.</summary>
+        private void Halo(Vector3 centre, float radius, float time, int salt, Color color)
+        {
+            int beat = Choices.Calm ? 0 : (int)(time * 10f);
+            for (int arc = 0; arc < 3; arc++)
+            {
+                float from = arc * 2.094f + time * (Choices.Calm ? 0.6f : 2.2f) + salt;
+                Vector3 last = Vector3.zero;
+                for (int k = 0; k <= 3; k++)
+                {
+                    float a = from + k * 0.34f, wild = k == 0 || k == 3 ? 0f : Mathf.PerlinNoise(beat * 3.7f + arc * 9f + salt, k * 1.9f) - 0.5f;
+                    Vector3 p = centre + new Vector3(Mathf.Cos(a), 0.55f * Mathf.Sin(a + arc), Mathf.Sin(a)) * (radius * (1f + wild * 0.5f));
+                    if (k > 0) _effects.Streak(last, p, 0.045f, color);
+                    last = p;
+                }
+            }
+        }
+
+        /// <summary>Marks where the best run on this course ended: a glowing line and a flag on each side. 0 = nowhere.</summary>
+        public void MarkBest(double metres)
+        {
+            _best = metres;
+            _bestUp = false;
+        }
+
+        private double _best;
+        private bool _bestUp;
+        private Vector3 _bestLeft, _bestRight;
+
+        private void DrawBest(double runnerMetres)
+        {
+            if (_best <= 0 || _best > _floorDone || _best < runnerMetres - BehindMetres) return;
+            if (!_bestUp)
+            {
+                float yaw, edge = _width / 2f;
+                _bestUp = true;
+                _bestLeft = _path.At(_best, -edge, true, out yaw) + Vector3.up * 0.05f;
+                _bestRight = _path.At(_best, edge, true, out yaw) + Vector3.up * 0.05f;
+            }
+            Color light = new Color(1.6f, 2.6f, 3.4f, 0f);
+            _effects.Streak(_bestLeft, _bestRight, 0.13f, light);
+            for (int side = 0; side < 2; side++)
+            {
+                Vector3 foot = side == 0 ? _bestLeft : _bestRight;
+                _effects.Streak(foot, foot + Vector3.up * 2.6f, 0.07f, light);
+                _effects.Glow(foot + Vector3.up * 2.6f, 0.7f, Shapes.Bolt, 0.8f);
+            }
         }
 
         /// <summary>Little arcs that creep round a ring.</summary>
@@ -218,7 +344,7 @@ namespace Runner.Game
             for (int i = 0; i < row.SparksMm.Length; i++)
             {
                 double at = row.SparksMm[i] / 1000.0;
-                GameObject box = Put(_models.Spark, at, side, 0.95f, Vector3.one, at);
+                GameObject box = Put(row.SparkKind == SparkKind.Big ? _models.BigSpark : row.SparkKind == SparkKind.Storm ? _models.StormSpark : _models.Spark, at, side, 0.95f, Vector3.one, at);
                 _sparks.Add(new SparkBox { Row = row, Bit = i, Box = box.transform });
             }
         }
@@ -251,7 +377,7 @@ namespace Runner.Game
         }
 
         /// <summary>A model placed by distance along the course, sideways offset and height.</summary>
-        private GameObject Put(Mesh model, double along, float side, float height, Vector3 size, double keepUntil, Row hazard = null, float turn = 0f)
+        private GameObject Put(Mesh model, double along, float side, float height, Vector3 size, double keepUntil, Row hazard = null, float turn = 0f, Hazard kind = Hazard.None)
         {
             float yaw;
             Vector3 p = _path.At(along, side, true, out yaw);
@@ -259,6 +385,8 @@ namespace Runner.Game
             Piece piece;
             piece.EndMetres = keepUntil;
             piece.Hazard = hazard;
+            piece.Kind = kind;
+            piece.HalfLength = size.z * (kind == Hazard.Block ? 0.5f : 0.4f);
             piece.Box = _shapes.Take(model, p, Quaternion.Euler(0f, yaw + turn, 0f), size);
             _pieces.Enqueue(piece);
             return piece.Box;
@@ -292,7 +420,7 @@ namespace Runner.Game
                     GameObject post = Put(_models.Lantern, at, side * edge, 0f, Vector3.one, end, null, side < 0 ? 0f : 180f);
                     Vector3 p = post.transform.localPosition;
                     Vector3 light = p + post.transform.localRotation * new Vector3(0.3f, 1.22f, 0f);
-                    _lamps.Enqueue(new Lamp { At = at, Light = light, Pool = new Vector3(light.x, 0.03f, light.z), Color = Shapes.Warm });
+                    _lamps.Enqueue(new Lamp { At = at, Light = light, Pool = new Vector3(light.x, 0.03f, light.z), Foot = new Vector3(p.x, 0.045f, p.z), Color = Shapes.Warm, Post = true });
                 }
                 else if (kind == 3 || kind == 2) Put(_models.Bush, at, side * edge, 0f, Vector3.one, end, null, _tile * 70f);
                 else if (kind == 7) Put(_models.Flag, at, side * edge, 0f, Vector3.one, end, null, side < 0 ? 180f : 0f);
@@ -314,9 +442,9 @@ namespace Runner.Game
             float seen = length + 0.2f;
             switch (hazard)
             {
-                case Hazard.Low: Put(_models.Low, middle, side, 0f, new Vector3(1f, 1f, seen / 0.8f), end, row); break;
-                case Hazard.High: Put(_models.High, middle, side, 0f, new Vector3(1f, 1f, seen / 0.8f), end, row); break;
-                case Hazard.Block: Put(_models.Block, middle, side, 0f, new Vector3(1.03f, 1f, seen), end, row); break;
+                case Hazard.Low: Put(_models.Low, middle, side, 0f, new Vector3(1f, 1f, seen / 0.8f), end, row, 0f, hazard); break;
+                case Hazard.High: Put(_models.High, middle, side, 0f, new Vector3(1f, 1f, seen / 0.8f), end, row, 0f, hazard); break;
+                case Hazard.Block: Put(_models.Block, middle, side, 0f, new Vector3(1.03f, 1f, seen), end, row, 0f, hazard); break;
             }
         }
 
