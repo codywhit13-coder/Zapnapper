@@ -69,6 +69,7 @@ namespace Runner.Game
             FitHud();
             for (int i = 0; i < 90; i++) Advance(Tick);
             yield return Picture("01-title");
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-models") >= 0) { yield return CloseUps(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-film") >= 0) { yield return Film(); yield break; }
 
             var normal = new Scene { Seed = 7 };
@@ -144,6 +145,59 @@ namespace Runner.Game
                 Screen.width, Screen.height, _left, _right, _low, _high));
             if (_left < 0f || _right > 1f || _low < 0f || _high > 1f) _report.AppendLine("PROBLEM: the runner left the screen");
             File.WriteAllText(Path.Combine(_folder, "report.txt"), _report.ToString());
+            Application.Quit();
+        }
+
+        /// <summary>With -models: the thief from all sides, the cloud in each mood, and houses from near by.</summary>
+        private IEnumerator CloseUps()
+        {
+            _hud.ShowRun();
+            Transform hero = _heroShape, cloud = transform.Find("Cloud"), eye = _view.transform;
+            var sizes = new SortedDictionary<string, int>();
+            foreach (MeshFilter f in GetComponentsInChildren<MeshFilter>(true)) if (f.sharedMesh != null) sizes[f.sharedMesh.name] = f.sharedMesh.vertexCount;
+            foreach (var size in sizes) if (size.Value > 2000) Debug.Log("CORNERS " + size.Key + " " + size.Value);
+            var scene = new Scene { Seed = 11 };
+            Play(scene);
+            for (int i = 0; i < 130; i++) MoveOn(scene);
+            foreach (int turn in new[] { 0, 50, 130, 180, 270 })
+            {
+                for (int i = 0; i < 7; i++) MoveOn(scene);
+                eye.position = hero.position + Quaternion.Euler(0f, turn, 0f) * new Vector3(0f, 1.35f, -2.5f);
+                eye.LookAt(hero.position + Vector3.up * 0.95f);
+                _view.fieldOfView = 50f;
+                yield return Picture("m-run" + turn);
+            }
+            for (int i = 0; i < 20000 && !(_run.Gliding && _run.GlideTick > 40); i++) MoveOn(scene);
+            eye.position = hero.position + new Vector3(1.4f, 1.7f, -3.1f);
+            eye.LookAt(hero.position + Vector3.up * 1.1f);
+            yield return Picture("m-glide");
+            Prepare(5, true);
+            for (int i = 0; i < 60; i++) { Scenery(Tick); _runnerView.DrawTitle(Tick); }
+            eye.position = hero.position + new Vector3(0.35f, 1.62f, 0.95f);
+            eye.LookAt(hero.position + Vector3.up * 1.52f);
+            yield return Picture("m-face");
+            _runnerView.DrawTitle(0f);
+            eye.position = cloud.position + cloud.rotation * new Vector3(0f, 0f, -5.4f);
+            eye.LookAt(cloud.position);
+            yield return Picture("m-cloud-angry");
+            Scene crash = FindEnding(RunEnd.Crashed);
+            Play(crash);
+            for (int i = 0; i < 20000 && _run.End == RunEnd.None; i++) MoveOn(crash);
+            for (int i = 0; i < 55; i++) Advance(Tick);
+            eye.position = cloud.position + cloud.rotation * new Vector3(0f, 0f, -5.4f);
+            eye.LookAt(cloud.position);
+            yield return Picture("m-cloud-smug");
+            foreach (string kind in new[] { "village", "cliff", "mill", "trees" })
+                foreach (MeshFilter f in GetComponentsInChildren<MeshFilter>())
+                {
+                    if (f.sharedMesh == null || f.sharedMesh.name != kind) continue;
+                    float far = kind == "cliff" ? 21f : kind == "trees" ? 8f : 13f;
+                    Vector3 middle = f.transform.position + Vector3.up * (kind == "cliff" ? 8f : 2.2f);
+                    eye.position = middle + new Vector3(-0.55f, 0.25f, -0.8f).normalized * far;
+                    eye.LookAt(middle);
+                    yield return Picture("m-" + kind);
+                    break;
+                }
             Application.Quit();
         }
 
@@ -236,6 +290,7 @@ namespace Runner.Game
                 if (i % 150 != 0) continue;
                 int things = 0, corners = 0;
                 Plane[] view = GeometryUtility.CalculateFrustumPlanes(_view);
+                foreach (SkinnedMeshRenderer r in FindObjectsByType<SkinnedMeshRenderer>(FindObjectsSortMode.None)) { things++; corners += r.sharedMesh.vertexCount; }
                 foreach (MeshRenderer r in FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
                 {
                     if (!GeometryUtility.TestPlanesAABB(view, r.bounds)) continue;

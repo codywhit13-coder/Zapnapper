@@ -22,6 +22,7 @@ iPhone endless runner, Unity 6000.3, portrait, 60 FPS on Metal (iOS 17 and later
 
 ## Art
 - Realistic, moody storm: wet surfaces, dark fog, high contrast, bright electric light. Hazards must stay readable at top speed and differ in shape and brightness, not only colour.
+- The thief and cloud are sculpted by `Art/make_models.py`; run it, then `Art/check_models.py`, after changing them. Never edit the `.bytes` files.
 - Everything is original. Ask the owner before adding anything paid, downloaded or a plugin.
 
 ## Checking

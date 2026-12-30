@@ -3,8 +3,9 @@ using UnityEngine;
 namespace Runner.Game
 {
     /// <summary>
-    /// The thief: a grown-up in a dark, rain-soaked hood with a long red scarf. Moves by
-    /// blending between poses, so no animation files are needed.
+    /// The thief: hooded, masked, in a long rain-soaked coat with a red scarf. One continuous
+    /// body, sculpted by Art/make_models.py and bent by the joints below. Moves by blending
+    /// between poses, so no animation files are needed.
     /// </summary>
     public sealed class HeroView
     {
@@ -14,11 +15,8 @@ namespace Runner.Game
         private const int Hip = 0, Lean = 1, Twist = 2, ThighL = 3, KneeL = 4, ThighR = 5, KneeR = 6, ArmL = 7, ElbowL = 8,
             OutL = 9, ArmR = 10, ElbowR = 11, OutR = 12, Nod = 13, Turn = 14, Cape = 15, Joints = 16;
 
-        private const int ScarfParts = 6;
+        private const int ScarfParts = 6, ScarfSlices = 16;
         private const float ScarfPart = 0.17f;
-
-        private static readonly Color Hood = Rgb(0x3C6470), HoodDark = Rgb(0x27434D), Jacket = Rgb(0x3E444F), Trousers = Rgb(0x474B54),
-            Boot = Rgb(0x5A4030), Sole = Rgb(0x1E1916), Skin = Rgb(0xC99A7A), Coral = Rgb(0xA62A22), Glove = Rgb(0x4A3428), Mask = Rgb(0x101216);
 
         private readonly float[] _pose = new float[Joints];
         private readonly float[] _goal = new float[Joints];
@@ -27,7 +25,8 @@ namespace Runner.Game
         private readonly Transform _hips, _torso, _head, _cape, _capeEnd;
         private readonly Transform[] _thigh = new Transform[2], _shin = new Transform[2], _arm = new Transform[2], _fore = new Transform[2];
         private readonly Transform _neck;
-        private readonly Transform[] _scarf = new Transform[ScarfParts * 2];
+        private readonly Mesh _scarf;
+        private readonly Vector3[] _scarfPoints = new Vector3[ScarfSlices * 4 * 2], _scarfNormals = new Vector3[ScarfSlices * 4 * 2];
         private readonly Vector3[] _knots = new Vector3[(ScarfParts + 1) * 2];
         public readonly Transform Hand;         // the right hand; it holds the bolt
         private readonly Transform _root;
@@ -35,43 +34,85 @@ namespace Runner.Game
         private float _stride, _time;
         private bool _scarfLoose = true;
 
-        private static Color Rgb(int hex) { return new Color((hex >> 16 & 255) / 255f, (hex >> 8 & 255) / 255f, (hex & 255) / 255f, 1f); }
-
         public HeroView(Shapes shapes, Transform hero)
         {
             _root = hero;
             Body = Joint(hero, "Body", Vector3.zero);
             _hips = Joint(Body, "Hips", new Vector3(0f, 0.92f, 0f));
             _torso = Joint(_hips, "Torso", Vector3.zero);
-            shapes.Part(TorsoMesh(), _torso, Vector3.zero);
-            _neck = Joint(_torso, "Neck", new Vector3(0f, 0.6f, -0.02f));
+            _neck = Joint(_torso, "Neck", new Vector3(0f, 0.57f, -0.10f));
             _head = Joint(_torso, "Head", new Vector3(0f, 0.62f, 0f));
-            shapes.Part(HeadMesh(), _head, Vector3.zero);
-
-            _cape = Joint(_torso, "Cape", new Vector3(0f, 0.55f, -0.17f));
-            shapes.Part(CapeMesh(0.44f, 0.60f, 0.40f, true), _cape, Vector3.zero);
-            _capeEnd = Joint(_cape, "Cape end", new Vector3(0f, -0.38f, 0f));
-            shapes.Part(CapeMesh(0.60f, 0.74f, 0.38f, false), _capeEnd, Vector3.zero);
-
-            Mesh thigh = Limb(Trousers, 0.125f, 0.095f, 0.42f), shin = ShinMesh();
-            Mesh arm = Limb(Jacket, 0.095f, 0.075f, 0.30f), fore = ForeMesh();
+            _cape = Joint(_torso, "Coat tails", new Vector3(0f, 0.12f, -0.07f));
+            _capeEnd = Joint(_cape, "Coat hem", new Vector3(0f, -0.27f, 0f));
             for (int i = 0; i < 2; i++)
             {
                 float side = i == 0 ? -1f : 1f;
-                _thigh[i] = Joint(_hips, "Thigh", new Vector3(side * 0.125f, 0f, 0f));
-                shapes.Part(thigh, _thigh[i], Vector3.zero);
+                _thigh[i] = Joint(_hips, "Thigh", new Vector3(side * 0.09f, 0f, 0f));
                 _shin[i] = Joint(_thigh[i], "Shin", new Vector3(0f, -0.41f, 0f));
-                shapes.Part(shin, _shin[i], Vector3.zero);
-                _arm[i] = Joint(_torso, "Arm", new Vector3(side * 0.27f, 0.50f, 0f));
-                shapes.Part(arm, _arm[i], Vector3.zero);
+                _arm[i] = Joint(_torso, "Arm", new Vector3(side * 0.195f, 0.50f, 0f));
                 _fore[i] = Joint(_arm[i], "Forearm", new Vector3(0f, -0.29f, 0f));
-                shapes.Part(fore, _fore[i], Vector3.zero);
             }
-            Hand = Joint(_fore[1], "Hand", new Vector3(0f, -0.30f, 0.03f));
-
-            Mesh piece = new Sculpt().Paint(Coral, 0.06f).Box(0f, 0f, 0f, 0.15f, 0.035f, ScarfPart * 1.18f).Done("scarf");
-            for (int i = 0; i < _scarf.Length; i++) _scarf[i] = shapes.Part(piece, hero.parent, Vector3.zero);
+            Hand = Joint(_fore[1], "Hand", new Vector3(0f, -0.35f, 0.02f));
+            Dress(shapes);
+            _scarf = ScarfMesh(shapes, hero.parent);
             Begin();
+        }
+
+        /// <summary>Puts the sculpted body on the joints. It was sculpted standing, with both arms lifted 60 degrees.</summary>
+        private void Dress(Shapes shapes)
+        {
+            Mesh mesh = ModelFile.Read("thief", true, true);
+            Transform[] bones = { _hips, _torso, _head, _thigh[0], _shin[0], _thigh[1], _shin[1], _arm[0], _fore[0], _arm[1], _fore[1], _cape, _capeEnd };
+            _arm[0].localRotation = Quaternion.Euler(0f, 0f, -60f);
+            _arm[1].localRotation = Quaternion.Euler(0f, 0f, 60f);
+            var rest = new Matrix4x4[bones.Length];
+            for (int i = 0; i < bones.Length; i++) rest[i] = bones[i].worldToLocalMatrix * _root.localToWorldMatrix;
+            mesh.bindposes = rest;
+            mesh.UploadMeshData(false);
+
+            var skin = new GameObject("Thief").AddComponent<SkinnedMeshRenderer>();
+            skin.transform.SetParent(_root, false);
+            skin.sharedMesh = mesh;
+            skin.bones = bones;
+            skin.rootBone = _hips;
+            skin.quality = SkinQuality.Bone4;
+            skin.localBounds = new Bounds(Vector3.zero, Vector3.one * 3.2f);
+            skin.sharedMaterial = shapes.Cloth;
+            skin.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+            skin.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+        }
+
+        private static Mesh ScarfMesh(Shapes shapes, Transform root)
+        {
+            const int corners = ScarfSlices * 4 * 2;
+            var colors = new Color32[corners];
+            var places = new Vector3[corners];
+            var triangles = new int[(ScarfSlices - 1) * 4 * 6 * 2];
+            int t = 0;
+            for (int i = 0; i < corners; i++)
+            {
+                float shade = 0.92f + 0.08f * Mathf.Sin(i / 4 * 1.9f);
+                colors[i] = new Color(0.60f * shade, 0.12f * shade, 0.09f * shade, 0.40f);
+                places[i] = new Vector3(i % 4 / 2 * 0.12f, i / 4 * 0.066f, 0f);
+            }
+            for (int tail = 0; tail < 2; tail++)
+                for (int k = 0; k + 1 < ScarfSlices; k++)
+                    for (int c = 0; c < 4; c++)
+                    {
+                        int a = (tail * ScarfSlices + k) * 4 + c, b = (tail * ScarfSlices + k) * 4 + (c + 1) % 4;
+                        triangles[t++] = a; triangles[t++] = b + 4; triangles[t++] = b;
+                        triangles[t++] = a; triangles[t++] = a + 4; triangles[t++] = b + 4;
+                    }
+            var mesh = new Mesh { name = "scarf" };
+            mesh.MarkDynamic();
+            mesh.vertices = new Vector3[corners];
+            mesh.normals = new Vector3[corners];
+            mesh.colors32 = colors;
+            mesh.SetUVs(0, places);
+            mesh.triangles = triangles;
+            mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 1e6f);
+            shapes.Part(mesh, root, Vector3.zero, shapes.Cloth);
+            return mesh;
         }
 
         private static Transform Joint(Transform parent, string name, Vector3 at)
@@ -80,77 +121,6 @@ namespace Runner.Game
             t.SetParent(parent, false);
             t.localPosition = at;
             return t;
-        }
-
-        // ------------------------------------------------------------ parts
-
-        private static Mesh TorsoMesh()
-        {
-            var s = new Sculpt();
-            s.Paint(Trousers).Loft(new[] { Sculpt.Circle(10, 0.17f, 0.13f), Sculpt.Circle(10, 0.20f, 0.15f) }, new[] { -0.10f, 0.08f }, true);
-            s.Paint(Rgb(0x6B4A2C)).Loft(new[] { Sculpt.Circle(10, 0.21f, 0.16f), Sculpt.Circle(10, 0.21f, 0.16f) }, new[] { 0.05f, 0.11f }, true);
-            s.Paint(Jacket).Loft(new[] { Sculpt.Circle(10, 0.19f, 0.145f), Sculpt.Circle(10, 0.25f, 0.17f), Sculpt.Circle(10, 0.26f, 0.17f), Sculpt.Circle(10, 0.12f, 0.11f) },
-                new[] { 0.10f, 0.32f, 0.48f, 0.60f }, true);
-            // Scarf round the neck.
-            s.Paint(Coral, 0.06f).Loft(new[] { Sculpt.Circle(10, 0.15f, 0.14f), Sculpt.Circle(10, 0.20f, 0.19f), Sculpt.Circle(10, 0.15f, 0.14f) }, new[] { 0.53f, 0.60f, 0.67f }, true);
-            // A satchel for smaller thefts.
-            s.Paint(Rgb(0x5E432B)).Box(-0.24f, 0.0f, 0.02f, 0.12f, 0.24f, 0.26f, 0.03f);
-            return s.Done("torso");
-        }
-
-        private static Mesh HeadMesh()
-        {
-            var s = new Sculpt();
-            s.Paint(Skin).Ball(0f, 0.21f, 0.045f, 0.185f, 0.21f, 0.185f, 12);
-            // Hood: a big soft ball open at the front, with a droopy point.
-            s.Paint(Hood).Ball(0f, 0.235f, -0.045f, 0.245f, 0.255f, 0.235f, 14);
-            s.At(0f, 0.40f, -0.16f, -128f).Paint(Hood).Loft(new[] { Sculpt.Circle(9, 0.16f, 0.15f), Sculpt.Circle(9, 0.085f, 0.08f), Sculpt.Circle(9, 0.012f, 0.012f) }, new[] { -0.05f, 0.16f, 0.36f }, true);
-            s.At(0f, 0f, 0f).Paint(HoodDark).Loft(new[] { Sculpt.Circle(12, 0.17f, 0.16f), Sculpt.Circle(12, 0.24f, 0.22f), Sculpt.Circle(12, 0.21f, 0.2f) }, new[] { 0.0f, 0.045f, 0.11f }, true);
-            // Mask, eyes, nose and a crooked smile, for the moments you see the face.
-            s.Paint(Mask).Ball(0f, 0.245f, 0.10f, 0.172f, 0.062f, 0.142f, 10);
-            s.Paint(Color.white, 0.15f).Ball(-0.07f, 0.245f, 0.205f, 0.046f, 0.046f, 0.04f, 8).Ball(0.07f, 0.245f, 0.205f, 0.046f, 0.046f, 0.04f, 8);
-            s.Paint(Mask).Ball(-0.062f, 0.243f, 0.238f, 0.022f, 0.026f, 0.014f, 6).Ball(0.078f, 0.243f, 0.238f, 0.022f, 0.026f, 0.014f, 6);
-            s.Paint(Rgb(0xBB8A6A)).Ball(0f, 0.185f, 0.235f, 0.034f, 0.034f, 0.04f, 7);
-            s.Paint(Rgb(0x8E3B46)).Bar(-0.03f, 0.112f, 0.075f, 0.135f, 0.02f, 0.218f, 0.02f);
-            return s.Done("head");
-        }
-
-        private static Mesh CapeMesh(float top, float bottom, float length, bool collar)
-        {
-            var s = new Sculpt();
-            int first = s.Count;
-            s.Paint(Hood).Loft(new[] { Sculpt.Rect(bottom / 2f, 0.022f), Sculpt.Rect(top / 2f, 0.022f) }, new[] { -length, 0.02f });
-            if (collar) s.Paint(HoodDark).Box(0f, 0.02f, 0.02f, top + 0.04f, 0.07f, 0.12f, 0.02f);
-            else s.Paint(Rgb(0x8A8470)).Box(0f, -length + 0.03f, 0f, bottom, 0.05f, 0.055f);
-            s.Fade(first, -length, 0f, collar ? new Color(0.9f, 0.9f, 0.95f) : new Color(0.75f, 0.76f, 0.86f));
-            return s.Done("cape");
-        }
-
-        /// <summary>Hangs down from its joint.</summary>
-        private static Mesh Limb(Color color, float top, float bottom, float length)
-        {
-            return new Sculpt().Paint(color).Loft(new[]
-            {
-                Sculpt.Circle(8, bottom * 0.7f, bottom * 0.7f), Sculpt.Circle(8, bottom, bottom), Sculpt.Circle(8, top, top), Sculpt.Circle(8, top * 0.6f, top * 0.6f)
-            }, new[] { -length - 0.05f, -length, -0.02f, 0.06f }, true).Done("limb");
-        }
-
-        private static Mesh ShinMesh()
-        {
-            var s = new Sculpt();
-            s.Paint(Trousers).Loft(new[] { Sculpt.Circle(8, 0.085f, 0.085f), Sculpt.Circle(8, 0.10f, 0.10f) }, new[] { -0.2f, 0.02f }, true);
-            s.Paint(Boot).Loft(new[] { Sculpt.Circle(8, 0.09f, 0.09f), Sculpt.Circle(8, 0.115f, 0.115f), Sculpt.Circle(8, 0.13f, 0.13f) }, new[] { -0.42f, -0.24f, -0.17f }, true);
-            s.Box(0f, -0.42f, 0.07f, 0.19f, 0.13f, 0.34f, 0.045f);
-            s.Paint(Sole).Box(0f, -0.49f, 0.07f, 0.2f, 0.045f, 0.36f);
-            return s.Done("shin");
-        }
-
-        private static Mesh ForeMesh()
-        {
-            var s = new Sculpt();
-            s.Paint(Jacket).Loft(new[] { Sculpt.Circle(8, 0.065f, 0.065f), Sculpt.Circle(8, 0.08f, 0.08f) }, new[] { -0.2f, 0.03f }, true);
-            s.Paint(Glove).Loft(new[] { Sculpt.Circle(8, 0.07f, 0.07f), Sculpt.Circle(8, 0.09f, 0.09f) }, new[] { -0.24f, -0.17f }, true).Ball(0f, -0.29f, 0.01f, 0.085f, 0.09f, 0.085f, 8);
-            return s.Done("forearm");
         }
 
         // ------------------------------------------------------------ movement
@@ -261,7 +231,7 @@ namespace Runner.Game
             for (int tail = 0; tail < 2; tail++)
             {
                 int first = tail * (ScarfParts + 1);
-                Vector3 anchor = neck + right * (tail == 0 ? -0.09f : 0.03f) + back * 0.16f;
+                Vector3 anchor = neck + right * (tail == 0 ? -0.06f : 0.05f) + back * 0.04f;
                 if (_scarfLoose) for (int i = 0; i <= ScarfParts; i++) _knots[first + i] = anchor + back * (ScarfPart * i);
                 _knots[first] = anchor;
                 for (int i = 1; i <= ScarfParts; i++)
@@ -271,12 +241,51 @@ namespace Runner.Game
                     Vector3 to = _knots[first + i] + wind * Mathf.Min(dt, 0.05f) - _knots[first + i - 1];
                     if (to.sqrMagnitude < 1e-6f) to = back;
                     _knots[first + i] = _knots[first + i - 1] + to.normalized * ScarfPart;
-                    Transform part = _scarf[tail * ScarfParts + i - 1];
-                    part.localPosition = (_knots[first + i] + _knots[first + i - 1]) * 0.5f;
-                    part.localRotation = Quaternion.LookRotation(_knots[first + i] - _knots[first + i - 1], Vector3.up);
                 }
             }
             _scarfLoose = false;
+            Weave(right);
+        }
+
+        /// <summary>Draws both scarf ends as smooth, tapering ribbons through their knots.</summary>
+        private void Weave(Vector3 right)
+        {
+            Vector3 low = Vector3.positiveInfinity, high = Vector3.negativeInfinity;
+            for (int tail = 0; tail < 2; tail++)
+            {
+                int first = tail * (ScarfParts + 1);
+                for (int k = 0; k < ScarfSlices; k++)
+                {
+                    float at = k / (float)(ScarfSlices - 1) * ScarfParts;
+                    int i = Mathf.Min((int)at, ScarfParts - 1);
+                    float t = at - i;
+                    Vector3 b = _knots[first + i], c = _knots[first + i + 1];
+                    Vector3 a = i > 0 ? _knots[first + i - 1] : b * 2f - c, d = i + 2 <= ScarfParts ? _knots[first + i + 2] : c * 2f - b;
+                    Vector3 p = 0.5f * (2f * b + (c - a) * t + (2f * a - 5f * b + 4f * c - d) * (t * t) + (3f * b - a - 3f * c + d) * (t * t * t));
+                    Vector3 way = 0.5f * (c - a + (4f * a - 10f * b + 8f * c - 2f * d) * t + (9f * b - 3f * a - 9f * c + 3f * d) * (t * t));
+                    float roll = Mathf.Sin(_time * 7f - k * 0.55f + tail * 2f) * 0.5f;      // the cloth twists as it streams
+                    Vector3 up = Vector3.Cross(way, right).normalized;
+                    Vector3 across = (right * Mathf.Cos(roll) + up * Mathf.Sin(roll)).normalized;
+                    up = Vector3.Cross(way, across).normalized;
+                    float wide = Mathf.Lerp(0.045f, 0.075f, k / (float)ScarfSlices), thin = 0.011f;
+                    int v = (tail * ScarfSlices + k) * 4;
+                    Put(v, p, -across * wide, up * thin);
+                    Put(v + 1, p, -across * wide, -up * thin);
+                    Put(v + 2, p, across * wide, -up * thin);
+                    Put(v + 3, p, across * wide, up * thin);
+                    low = Vector3.Min(low, p);
+                    high = Vector3.Max(high, p);
+                }
+            }
+            _scarf.vertices = _scarfPoints;
+            _scarf.normals = _scarfNormals;
+            _scarf.bounds = new Bounds((low + high) * 0.5f, high - low + Vector3.one * 0.4f);
+        }
+
+        private void Put(int corner, Vector3 middle, Vector3 sideways, Vector3 off)
+        {
+            _scarfPoints[corner] = middle + sideways + off;
+            _scarfNormals[corner] = (sideways * 4f + off * 60f).normalized;
         }
     }
 }

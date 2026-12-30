@@ -159,7 +159,7 @@ namespace Runner.Game
             _figure.Trail(new Vector3(0.25f, 0f, -1f).normalized, 4f, dt);
             _bolt.Animate(TitleCharge, 0f, dt, Choices.Calm);
             Hold(0f);
-            _bolt.Trail(_effects, _root.position, Vector3.forward, 0f, 0.4f, dt);
+            _bolt.Trail(_effects, _root.position, Vector3.forward, 0f, 0.4f, dt, Choices.Calm);
             BoltLight(0.6f);
             Shadow(Vector3.zero, 0f, true);
             _cameraYaw = 0f;
@@ -229,7 +229,7 @@ namespace Runner.Game
             float charge = ChargeShown(run, _s);
             _bolt.Animate(charge, 0f, dt, Choices.Calm);
             Hold(_low);
-            _bolt.Trail(_effects, _root.position, PathMap.Forward(yaw), speed, charge, dt);
+            _bolt.Trail(_effects, _root.position, PathMap.Forward(yaw), speed, charge, dt, Choices.Calm);
             BoltLight(charge);
             bool overGap = next.Kind == RowKind.Gap && !next.Cleared && run.PositionMm > next.StartMm && run.PositionMm < next.EndMm;
             if (!overGap) Shadow(position, height, false);
@@ -377,7 +377,7 @@ namespace Runner.Game
             Vector3 away = Vector3.up * (Mathf.SmoothStep(0f, 1f, (t - 0.9f) / 1.2f) * 0.5f);
             _cloud.Snatch(meet + Vector3.up * 0.7f + away, _camera.transform.localPosition, dt);
             _bolt.transform.localPosition = Vector3.Lerp(_place + Vector3.up * 1.2f, _cloud.Grip, rise);
-            _bolt.transform.localRotation = Quaternion.LookRotation(_bolt.transform.localPosition - _camera.transform.localPosition) * Quaternion.Euler(0f, 0f, Mathf.Sin(t * 14f) * 14f * Mathf.Clamp01(2f - t));
+            _bolt.transform.localRotation = Quaternion.LookRotation(_bolt.transform.localPosition - _camera.transform.localPosition) * Quaternion.Euler(0f, 0f, Choices.Calm ? 0f : Mathf.Sin(t * 14f) * 14f * Mathf.Clamp01(2f - t));
             _bolt.Animate(0.7f, rise, dt, Choices.Calm);
             BoltLight(0.5f);
 

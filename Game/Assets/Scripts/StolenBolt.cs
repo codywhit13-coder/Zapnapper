@@ -110,13 +110,13 @@ namespace Runner.Game
         }
 
         /// <summary>Sparks and a wisp of ozone smoke, drawn by the game's pooled effects.</summary>
-        public void Trail(Effects effects, Vector3 origin, Vector3 forward, float speed, float charge, float dt)
+        public void Trail(Effects effects, Vector3 origin, Vector3 forward, float speed, float charge, float dt, bool calm)
         {
             Vector3 at = transform.position - origin;
             _spark -= dt * Mathf.Lerp(0.35f, 1f, charge);
             while (_spark <= 0f)
             {
-                _spark += 0.05f;
+                _spark += calm ? 0.16f : 0.05f;
                 Vector3 from = at + transform.rotation * (_rest[_dice.Next(Points)] * transform.localScale.x);
                 effects.Throw(from, Scatter(1.8f) + Vector3.up * 0.9f + forward * (speed * 0.45f), Dice(0.2f, 0.45f), 0.016f, new Color(0.9f, 2.0f, 4.2f, 0f), 7f, 0f, true);
             }

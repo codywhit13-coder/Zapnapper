@@ -49,14 +49,32 @@ namespace Runner.Game
             _shader = Resources.Load<Shader>("Painted");
             _paint = new Material(_shader) { enableInstancing = true };
             _dry = new Material(_shader) { enableInstancing = true };
-            _dry.SetFloat("_Wet", 0f);      // no puddles sliding over things that move
+            _paint.EnableKeyword("_WET");       // the dry one has no puddles, which would slide over things that move
             _dry.SetFloat("_Smooth", 0.5f);
+            Cloth = new Material(Resources.Load<Shader>("Cloth"));
             Models = new Models();
             // Made up front, so nothing has to be created in the middle of a run.
             for (int i = 0; i < Spares; i++) Return(Make(null, _root, _paint));
         }
 
         private static Color Rgb(int r, int g, int b) { return new Color(r / 255f, g / 255f, b / 255f, 1f); }
+
+        /// <summary>What the thief wears.</summary>
+        public Material Cloth { get; private set; }
+
+        /// <summary>Storm vapour: a solid heart, or the fraying shell around it.</summary>
+        public static Material Vapour(bool shell, bool face)
+        {
+            var m = new Material(Resources.Load<Shader>("Vapour"));
+            m.SetFloat("_Shell", shell ? 1f : 0f);
+            m.SetFloat("_Face", face ? 1f : 0f);
+            if (!shell) return m;
+            m.SetFloat("_Src", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            m.SetFloat("_Dst", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_Write", 0f);
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent - 10;     // behind the glows and the bolt
+            return m;
+        }
 
         /// <summary>A material of its own, for something that changes colour while playing.</summary>
         public Material OwnMaterial() { return new Material(_dry); }

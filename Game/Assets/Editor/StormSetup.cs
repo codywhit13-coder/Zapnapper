@@ -79,7 +79,7 @@ public static class StormSetup
         Set(s, "m_SupportsLightLayers", false);
         Set(s, "m_UseSRPBatcher", true);
         Set(s, "m_SupportsDynamicBatching", false);
-        Set(s, "m_ColorGradingMode", 0);
+        Set(s, "m_ColorGradingMode", 1);                   // HDR: ACES is baked into the lookup, which is far cheaper per pixel
         Set(s, "m_ColorGradingLutSize", 32);
         Set(s, "m_UseFastSRGBLinearConversion", true);
         Set(s, "m_SupportDataDrivenLensFlare", false);
