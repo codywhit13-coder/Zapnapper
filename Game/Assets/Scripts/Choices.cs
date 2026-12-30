@@ -14,6 +14,11 @@ namespace Runner.Game
 
         private static readonly System.Collections.Generic.Dictionary<string, bool> Known = new System.Collections.Generic.Dictionary<string, bool>();
 
+#if UNITY_STANDALONE || UNITY_EDITOR
+        /// <summary>For the PC check: tries Reduced motion without remembering it.</summary>
+        public static void PretendCalm() { Known["calm"] = true; }
+#endif
+
         private static bool Get(string name, bool usual)
         {
             bool value;

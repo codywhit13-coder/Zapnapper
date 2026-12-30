@@ -33,6 +33,7 @@ namespace Runner.Game
             Block = Shed();
             Spark = Star();
             Ring = new Sculpt().Paint(Shapes.Ring, 0.75f).Hoop(1.3f, 0.085f).Paint(Shapes.Edge, 1f).Hoop(1.3f, 0.03f, 28, 4).Done("ring");
+            _worn = true;
             for (int i = 0; i < Villages.Length; i++) Villages[i] = Village(i);
             Cliff = CliffVillage();
             Mill = Windmill();
@@ -42,11 +43,20 @@ namespace Runner.Game
             Kite = KiteWithTail();
             Islet = Rocks();
             Lighthouse = Beacon();
+            _worn = false;
         }
 
         private static Color Shade(Color c, float by) { return new Color(c.r * by, c.g * by, c.b * by, 1f); }
 
-        private static Color Rgb(int hex) { return new Color((hex >> 16 & 255) / 255f, (hex >> 8 & 255) / 255f, (hex & 255) / 255f, 1f); }
+        private static bool _worn;      // scenery: colours washed out and darkened by the weather
+
+        private static Color Rgb(int hex)
+        {
+            var c = new Color((hex >> 16 & 255) / 255f, (hex >> 8 & 255) / 255f, (hex & 255) / 255f, 1f);
+            if (!_worn) return c;
+            float grey = c.grayscale;
+            return new Color(Mathf.Lerp(grey, c.r, 0.45f) * 0.62f, Mathf.Lerp(grey, c.g, 0.45f) * 0.65f, Mathf.Lerp(grey, c.b, 0.45f) * 0.70f, 1f);
+        }
 
         // ------------------------------------------------------------ path
 
@@ -58,12 +68,12 @@ namespace Runner.Game
             // Hanging rock, a different lump under each tile.
             int first = s.Count;
             float shift = ((float)dice.NextDouble() - 0.5f) * 1.6f, deep = 4.6f + (float)dice.NextDouble() * 3.4f;
-            s.Paint(Shapes.Rock).Loft(new[]
+            s.Stuff(Sculpt.Of.Rock).Paint(Shapes.Rock).Loft(new[]
             {
                 Sculpt.Rect(0.15f, 0.15f, 0.05f), Sculpt.Rect(1.3f, 1.1f, 0.4f), Sculpt.Rect(2.7f, 2.0f, 0.6f), Sculpt.Rect(3.7f, 2.5f, 0.5f), Sculpt.Rect(4.05f, 2.5f, 0.05f)
             }, new[] { -deep, -deep * 0.72f, -deep * 0.42f, -1.5f, -0.5f });
             s.Roughen(first, 0.32f, -0.8f);
-            s.Fade(first, -deep, -0.5f, new Color(0.42f, 0.36f, 0.62f));
+            s.Fade(first, -deep, -0.5f, new Color(0.40f, 0.44f, 0.50f)).Stuff(Sculpt.Of.Plain);
 
             s.Paint(Shapes.Grout).Box(0f, -0.32f, 0f, PathWidth + 0.5f, 0.5f, TileLength);
 
@@ -105,7 +115,7 @@ namespace Runner.Game
 
         private static void Stone(Sculpt s, System.Random dice, float x, float z, float halfX, float halfZ)
         {
-            float tone = 0.88f + (float)dice.NextDouble() * 0.22f, warm = ((float)dice.NextDouble() - 0.5f) * 0.07f;
+            float tone = 0.88f + (float)dice.NextDouble() * 0.22f, warm = ((float)dice.NextDouble() - 0.5f) * 0.03f;
             Color c = Shade(Shapes.Paving, tone);
             s.Paint(new Color(c.r + warm, c.g + warm * 0.5f, c.b));
             s.At(x, 0f, z).Loft(new[] { Sculpt.Rect(halfX, halfZ), Sculpt.Rect(halfX - 0.05f, halfZ - 0.05f) }, new[] { -0.09f, 0f });
@@ -115,12 +125,12 @@ namespace Runner.Game
         {
             var s = new Sculpt();
             int first = s.Count;
-            s.Paint(Shapes.Rock).Loft(new[]
+            s.Stuff(Sculpt.Of.Rock).Paint(Shapes.Rock).Loft(new[]
             {
                 Sculpt.Rect(0.2f, 0.2f, 0.05f), Sculpt.Rect(1.6f, 1.5f, 0.5f), Sculpt.Rect(3.0f, 2.8f, 0.8f), Sculpt.Rect(3.8f, 3.5f, 0.6f), Sculpt.Rect(4.05f, 3.75f, 0.05f)
             }, new[] { -9f, -6.5f, -3.6f, -1.5f, -0.5f });
             s.Roughen(first, 0.4f, -0.8f);
-            s.Fade(first, -9f, -0.5f, new Color(0.42f, 0.36f, 0.62f));
+            s.Fade(first, -9f, -0.5f, new Color(0.40f, 0.44f, 0.50f)).Stuff(Sculpt.Of.Plain);
             s.Paint(Shapes.Grout).Box(0f, -0.32f, 0f, PathWidth + 0.6f, 0.5f, PathWidth);
             // A pale round plaza, plain to see from far away.
             s.Paint(Shade(Shapes.Paving, 1.12f)).Loft(new[] { Sculpt.Rect(4.0f, 3.7f, 0.3f), Sculpt.Rect(3.92f, 3.62f, 0.3f) }, new[] { -0.08f, 0f });
@@ -202,7 +212,7 @@ namespace Runner.Game
             var s = new Sculpt();
             s.Paint(Shade(Shapes.Grass, 0.85f)).Ball(0f, 0.16f, 0f, 0.34f, 0.28f, 0.36f, 7, false);
             s.Paint(Shade(Shapes.Grass, 1.1f)).Ball(0.12f, 0.2f, 0.42f, 0.24f, 0.22f, 0.26f, 7, false);
-            s.Paint(Rgb(0xF2A7C6), 0.25f);
+            s.Paint(Rgb(0x6E7F6A));
             s.Ball(-0.1f, 0.42f, -0.06f, 0.07f, 0.07f, 0.07f, 5, false).Ball(0.14f, 0.38f, 0.1f, 0.06f, 0.06f, 0.06f, 5, false).Ball(0.1f, 0.43f, 0.45f, 0.06f, 0.06f, 0.06f, 5, false);
             return s.Done("bush");
         }
@@ -212,8 +222,8 @@ namespace Runner.Game
         {
             var s = new Sculpt();
             s.Paint(Shapes.DarkWood).Pillar(0f, -0.2f, 0f, 0.05f, 0.035f, 2.3f, 5);
-            s.Paint(Rgb(0xB9568F)).Slab(new[] { new Vector2(0.02f, 2.05f), new Vector2(0.02f, 1.7f), new Vector2(0.72f, 1.9f) }, 0f, 0.03f);
-            s.Paint(Rgb(0xD9B9E8)).Slab(new[] { new Vector2(0.02f, 1.62f), new Vector2(0.02f, 1.34f), new Vector2(0.55f, 1.5f) }, 0f, 0.03f);
+            s.Paint(Rgb(0x7A2E2C)).Slab(new[] { new Vector2(0.02f, 2.05f), new Vector2(0.02f, 1.7f), new Vector2(0.72f, 1.9f) }, 0f, 0.03f);
+            s.Paint(Rgb(0x6C7682)).Slab(new[] { new Vector2(0.02f, 1.62f), new Vector2(0.02f, 1.34f), new Vector2(0.55f, 1.5f) }, 0f, 0.03f);
             return s.Done("flag");
         }
 
@@ -229,7 +239,7 @@ namespace Runner.Game
                 s.Paint(Shade(Shapes.Low, 0.72f)).Box(side * 0.95f, 0.3f, 0f, 0.26f, 0.6f, 0.8f, 0.04f);
                 s.Paint(dark).Box(side * 0.95f, 0.05f, 0f, 0.34f, 0.1f, 0.8f);
             }
-            s.Paint(Shapes.Low, 0.32f).Box(0f, 0.56f, 0f, 2.24f, 0.68f, 0.62f, 0.07f);
+            s.Stuff(Sculpt.Of.Canvas).Paint(Shapes.Low, 0.32f).Box(0f, 0.56f, 0f, 2.24f, 0.68f, 0.62f, 0.07f).Stuff(Sculpt.Of.Plain);
             for (int i = -1; i <= 1; i++)
             {
                 s.Paint(dark);
@@ -256,14 +266,14 @@ namespace Runner.Game
             // Three sheets, one behind the other, so it looks solid from every side.
             for (int k = -1; k <= 1; k++)
             {
-                s.Paint(Shade(Shapes.High, k == 0 ? 0.86f : 1f), 0.28f);
+                s.Stuff(Sculpt.Of.Canvas).Paint(Shade(Shapes.High, k == 0 ? 0.86f : 1f), 0.28f);
                 for (int i = 0; i < 3; i++)
                 {
                     float x = -0.7f + i * 0.7f, low = 1.2f + ((i + k + 1) % 2) * 0.09f;
                     s.Box(x, (2.72f + low) / 2f, k * 0.3f, 0.71f, 2.72f - low, 0.12f, 0.03f);
                 }
             }
-            s.Paint(Shapes.Edge, 0.5f);
+            s.Stuff(Sculpt.Of.Plain).Paint(Shapes.Edge, 0.5f);
             for (int face = -1; face <= 1; face += 2)
                 for (int i = -1; i <= 1; i++)
                 {
@@ -281,14 +291,15 @@ namespace Runner.Game
         {
             var s = new Sculpt();
             Color side = Shapes.Block, dark = Shade(Shapes.Block, 0.62f), roof = Rgb(0xFF8A3D);
-            s.Paint(side, 0.22f).Box(0f, 0.98f, 0f, 2.14f, 1.96f, 0.985f);
+            s.Stuff(Sculpt.Of.Boards).Paint(side, 0.22f).Box(0f, 0.98f, 0f, 2.14f, 1.96f, 0.985f);
+            s.Stuff(Sculpt.Of.Plain);
             s.Paint(dark);
             for (int face = -1; face <= 1; face += 2)
                 for (int i = 1; i < 5; i++) s.Box(face * 1.07f, i * 0.4f, 0f, 0.02f, 0.05f, 0.985f);
             // A low roof with steps, so its length and speed can be read from above.
             int first = s.Count;
-            s.Paint(roof, 0.22f).Loft(new[] { Sculpt.Rect(1.2f, 0.5f), Sculpt.Rect(1.2f, 0.5f), Sculpt.Rect(0.42f, 0.495f) }, new[] { 1.9f, 2.0f, 2.42f });
-            s.Fade(first, 1.9f, 2.4f, new Color(0.86f, 0.8f, 0.8f));
+            s.Stuff(Sculpt.Of.Boards).Paint(roof, 0.22f).Loft(new[] { Sculpt.Rect(1.2f, 0.5f), Sculpt.Rect(1.2f, 0.5f), Sculpt.Rect(0.42f, 0.495f) }, new[] { 1.9f, 2.0f, 2.42f });
+            s.Fade(first, 1.9f, 2.4f, new Color(0.86f, 0.8f, 0.8f)).Stuff(Sculpt.Of.Plain);
             s.Paint(dark);
             for (int i = 0; i < 5; i++) s.Box(0f, 2.425f, -0.4f + i * 0.2f, 0.84f, 0.02f, 0.04f);
             // Boards nailed across the door: do not even think about it.
@@ -320,51 +331,130 @@ namespace Runner.Game
         {
             s.At(x, y, z, 0f, salt * 37f);
             int first = s.Count;
-            s.Paint(Shapes.Rock).Loft(new[]
+            s.Stuff(Sculpt.Of.Rock).Paint(Shapes.Rock).Loft(new[]
             {
                 Sculpt.Circle(9, radius * 0.08f, radius * 0.08f), Sculpt.Circle(9, radius * 0.34f, radius * 0.3f, 0.5f),
                 Sculpt.Circle(9, radius * 0.66f, radius * 0.62f), Sculpt.Circle(9, radius * 0.94f, radius * 0.92f, 0.5f), Sculpt.Circle(9, radius, radius)
             }, new[] { -depth, -depth * 0.7f, -depth * 0.38f, -depth * 0.12f, 0f });
             s.Roughen(first, radius * 0.07f, y - 0.05f);
-            s.Fade(first, y - depth, y, new Color(0.45f, 0.38f, 0.66f));
+            s.Fade(first, y - depth, y, new Color(0.42f, 0.46f, 0.52f)).Stuff(Sculpt.Of.Plain);
             s.Paint(Shapes.Grass).Loft(new[] { Sculpt.Circle(12, radius * 1.03f, radius * 1.03f), Sculpt.Circle(12, radius * 1.05f, radius * 1.05f), Sculpt.Circle(12, radius * 0.92f, radius * 0.92f) },
                 new[] { -radius * 0.08f, 0f, radius * 0.06f });
         }
 
+        private static Color Raw(int hex) { return new Color((hex >> 16 & 255) / 255f, (hex >> 8 & 255) / 255f, (hex & 255) / 255f, 1f); }
+
+        /// <summary>A crooked old house: stone below, timber and plaster above, a steep slate roof.</summary>
         private static void House(Sculpt s, float x, float y, float z, float turn, float size, int salt)
         {
-            Color[] walls = { Rgb(0xC9A6B8), Rgb(0xB79AC9), Rgb(0xD1B4A4), Rgb(0xA893C4) };
-            Color[] roofs = { Rgb(0x6E3560), Rgb(0x3F4A86), Rgb(0x7D3F4F), Rgb(0x4B2F70) };
-            Color window = Rgb(0xFFC56B);
-            float w = 1.3f, d = 1.5f, h = 1.7f + (salt % 3) * 0.55f;
-            s.At(x, y, z, 0f, turn, 0f, size);
-            s.Paint(walls[salt % 4]).Box(0f, h / 2f - 0.2f, 0f, w * 2f, h + 0.4f, d * 2f);
-            s.Paint(Shapes.DarkWood).Box(0f, h - 0.03f, 0f, w * 2f + 0.08f, 0.14f, d * 2f + 0.08f);
-            s.Paint(roofs[(salt / 2 + salt) % 4]);
-            s.Loft(new[] { Sculpt.Rect(w + 0.35f, d + 0.35f), Sculpt.Rect(0.06f, d + 0.1f) }, new[] { h, h + 1.6f });
-            s.Paint(Shapes.Rock).Box(w * 0.5f, h + 1.15f, d * 0.4f, 0.4f, 1.3f, 0.4f);
-            s.Paint(window, 1f);
-            for (int side = -1; side <= 1; side += 2)
+            Color[] walls = { Raw(0xC2B69C), Raw(0xA8A294), Raw(0xC4AE8C), Raw(0x9C9F98) };
+            Color[] slates = { Raw(0x66717D), Raw(0x74645A), Raw(0x5C6C67), Raw(0x6C7080) };
+            Color stone = Raw(0x868D94), beam = Raw(0x3E3026), wall = walls[salt % 4];
+            float w = 1.25f, d = 1.5f, low = 1.15f, h = 2.35f + (salt % 3) * 0.45f, wide = w + 0.13f, deep = d + 0.13f;
+            Matrix4x4 place = Matrix4x4.TRS(new Vector3(x, y, z), Quaternion.Euler(0f, turn, 0f) * Quaternion.Euler(0f, 0f, (salt % 5 - 2) * 0.7f), Vector3.one * size);
+            s.Place = place;
+            s.Paint(stone).Stuff(Sculpt.Of.Stone).Box(0f, low / 2f - 0.4f, 0f, w * 2f, low + 0.8f, d * 2f);
+            // The upper floor leans out over the lower one.
+            s.Paint(wall).Stuff(Sculpt.Of.Plaster).Box(0f, (low + h) / 2f, 0f, wide * 2f, h - low, deep * 2f);
+            float rise = 1.75f + (salt % 2) * 0.35f;
+            foreach (int end in new[] { -1, 1 })
+                s.Slab(new[] { new Vector2(-wide, h), new Vector2(wide, h), new Vector2(0f, h + rise) }, end * (deep - 0.05f), 0.1f);
+
+            s.Paint(beam).Stuff(Sculpt.Of.Boards);
+            s.Box(0f, low, 0f, wide * 2f + 0.08f, 0.15f, deep * 2f + 0.08f).Box(0f, h, 0f, wide * 2f + 0.08f, 0.13f, deep * 2f + 0.08f);
+            float middle = (low + h) / 2f, tall = h - low;
+            foreach (int end in new[] { -1, 1 })
             {
-                s.Box(-0.55f, h * 0.62f, side * d, 0.5f, 0.62f, 0.06f).Box(0.6f, h * 0.62f, side * d, 0.5f, 0.62f, 0.06f);
-                s.Box(side * w, h * 0.62f, -0.6f, 0.06f, 0.62f, 0.5f).Box(side * w, h * 0.62f, 0.6f, 0.06f, 0.62f, 0.5f);
+                float face = end * (deep + 0.02f);
+                foreach (int side in new[] { -1, 1 })
+                {
+                    s.Box(side * wide, middle, end * deep, 0.15f, tall, 0.15f);
+                    s.Bar(side * (wide - 0.05f), low + 0.1f, side * (wide - 0.55f), h - 0.08f, 0.1f, face, 0.05f);
+                    s.Bar(side * wide * 0.62f, h + 0.05f, 0f, h + rise * 0.62f, 0.1f, face - end * 0.02f, 0.05f);
+                    s.Box(side * (wide + 0.02f), middle, end * deep * 0.36f, 0.05f, tall, 0.1f);
+                    // Rafters under the eaves.
+                    s.Bar(side * (wide + 0.36f), h - 0.42f, 0f, h + rise + 0.02f, 0.13f, end * (deep + 0.33f), 0.07f);
+                }
+                s.Box(0f, h + rise * 0.31f, face, 0.1f, rise * 0.62f, 0.05f);
             }
-            s.Paint(Shapes.DarkWood);
-            for (int side = -1; side <= 1; side += 2)
+
+            // Two slopes of slate in overlapping courses, a little uneven.
+            float run = wide + 0.40f, pitch = Mathf.Atan2(rise + 0.44f, run) * Mathf.Rad2Deg, slope = Mathf.Sqrt(run * run + (rise + 0.44f) * (rise + 0.44f));
+            const int courses = 5;
+            foreach (int side in new[] { -1, 1 })
             {
-                s.Box(-0.55f, h * 0.62f, side * (d + 0.03f), 0.07f, 0.62f, 0.05f).Box(0.6f, h * 0.62f, side * (d + 0.03f), 0.07f, 0.62f, 0.05f);
-                s.Box(side * (w + 0.03f), h * 0.62f, -0.6f, 0.05f, 0.62f, 0.07f).Box(side * (w + 0.03f), h * 0.62f, 0.6f, 0.05f, 0.62f, 0.07f);
+                s.Paint(slates[(salt / 2 + salt) % 4]).Stuff(Sculpt.Of.Slates);
+                for (int k = 0; k < courses; k++)
+                {
+                    float at = (k + 0.5f) / courses;
+                    var middleOf = new Vector3(side * run * (1f - at), h - 0.40f + (rise + 0.44f) * at, 0f);
+                    s.Place = place * Matrix4x4.TRS(middleOf, Quaternion.Euler(0f, 0f, -side * (pitch - 2.5f)), Vector3.one);
+                    s.Box(0f, 0.05f, ((salt + k) % 3 - 1) * 0.02f, slope / courses + 0.10f, 0.055f, deep * 2f + 0.62f - (k % 2) * 0.04f);
+                }
             }
+            s.Place = place;
+            s.Paint(Shade(beam, 1.3f)).Stuff(Sculpt.Of.Stone).Box(0f, h + rise + 0.09f, 0f, 0.24f, 0.12f, deep * 2f + 0.6f, 0.03f);
+            s.Paint(Shade(stone, 0.8f)).Box(wide * 0.52f, h + rise * 0.75f, d * 0.42f, 0.46f, 1.9f, 0.46f);
+            s.Paint(Shade(stone, 0.6f)).Box(wide * 0.52f, h + rise * 0.75f + 0.98f, d * 0.42f, 0.58f, 0.12f, 0.58f);
+            s.Stuff(Sculpt.Of.Plain).Pillar(wide * 0.52f, h + rise * 0.75f + 1.02f, d * 0.42f, 0.12f, 0.09f, 0.3f, 6);
+
+            // Windows: some lit, some dark, with crossed bars, a sill and shutters.
+            int lit = salt;
+            foreach (int end in new[] { -1, 1 })
+            {
+                Window(s, place, new Vector3(-0.52f, middle, end * deep), end < 0 ? 0f : 180f, 0.42f, 0.58f, lit++ % 4 != 1);
+                Window(s, place, new Vector3(0.52f, middle, end * deep), end < 0 ? 0f : 180f, 0.42f, 0.58f, lit++ % 3 != 1);
+                Window(s, place, new Vector3(0f, h + rise * 0.27f, end * (deep + 0.02f)), end < 0 ? 0f : 180f, 0.30f, 0.36f, lit++ % 3 == 1);
+                Window(s, place, new Vector3(end * wide, middle, -0.02f), end < 0 ? 90f : -90f, 0.46f, 0.58f, lit++ % 5 != 2);
+                Window(s, place, new Vector3(end * w, low * 0.52f, 0.72f), end < 0 ? 90f : -90f, 0.36f, 0.40f, lit++ % 2 == 0);
+            }
+            s.Place = place;
+            s.Paint(beam).Stuff(Sculpt.Of.Boards).Box(0.1f, 0.42f, -d - 0.01f, 0.74f, 1.06f, 0.08f);
+            s.Paint(Shade(beam, 1.5f)).Box(0.1f, 0.40f, -d - 0.05f, 0.56f, 0.94f, 0.05f);
+            s.Paint(stone).Stuff(Sculpt.Of.Stone).Box(0.1f, -0.10f, -d - 0.22f, 0.95f, 0.14f, 0.45f);
+            s.Stuff(Sculpt.Of.Plain);
         }
 
+        /// <summary>Faces along -z before turning.</summary>
+        private static void Window(Sculpt s, Matrix4x4 house, Vector3 at, float turn, float wide, float tall, bool lit)
+        {
+            Color frame = Raw(0x2A211A);
+            s.Place = house * Matrix4x4.TRS(at, Quaternion.Euler(0f, turn, 0f), Vector3.one);
+            s.Stuff(Sculpt.Of.Plain).Paint(frame).Box(0f, 0f, 0f, wide + 0.13f, tall + 0.13f, 0.09f);
+            if (lit) s.Paint(Shapes.Warm, 0.72f); else s.Paint(Raw(0x10151B));
+            s.Panel(0f, 0f, -0.055f, wide, tall);
+            s.Paint(frame).Panel(0f, 0f, -0.068f, 0.035f, tall).Panel(0f, tall * 0.12f, -0.068f, wide, 0.035f);
+            s.Box(0f, -tall / 2f - 0.07f, -0.08f, wide + 0.22f, 0.055f, 0.14f);
+            if (wide < 0.4f) return;
+            s.Paint(Raw(0x36403F)).Stuff(Sculpt.Of.Boards);
+            s.Panel(-wide / 2f - 0.19f, 0f, -0.06f, 0.22f, tall + 0.06f).Panel(wide / 2f + 0.19f, 0f, -0.06f, 0.22f, tall + 0.06f);
+        }
+
+        /// <summary>A bare tree, bent by years of wind.</summary>
         private static void PlantTree(Sculpt s, float x, float y, float z, float size, int salt)
         {
-            Color[] leaves = { Rgb(0x2F7F86), Rgb(0x7A3F86), Rgb(0x3C6E9A), Rgb(0x9A4C7E) };
-            s.At(x, y, z, 0f, salt * 50f, 0f, size);
-            s.Paint(Shapes.DarkWood).Pillar(0f, -0.2f, 0f, 0.16f, 0.1f, 1.5f, 5);
-            Color c = leaves[salt % 4];
-            s.Paint(Shade(c, 0.85f)).Ball(0f, 1.9f, 0f, 0.95f, 0.8f, 0.95f, 7, false);
-            s.Paint(Shade(c, 1.12f)).Ball(0.2f, 2.6f, 0.1f, 0.68f, 0.62f, 0.68f, 7, false);
+            Matrix4x4 place = Matrix4x4.TRS(new Vector3(x, y, z), Quaternion.Euler(0f, salt * 50f, 0f), Vector3.one * size);
+            s.Paint(Raw(0x2B2621)).Stuff(Sculpt.Of.Rock);
+            Branch(s, place, new Vector3(0f, -0.2f, 0f), new Vector3(0.12f, 1f, 0.05f), 1.3f, 0.17f, 3, new System.Random(70 + salt));
+            s.Place = Matrix4x4.identity;
+            s.Stuff(Sculpt.Of.Plain);
+        }
+
+        private static void Branch(Sculpt s, Matrix4x4 place, Vector3 from, Vector3 way, float length, float thick, int left, System.Random dice)
+        {
+            way.Normalize();
+            s.Place = place * Matrix4x4.TRS(from, Quaternion.FromToRotation(Vector3.up, way), Vector3.one);
+            s.Pillar(0f, 0f, 0f, thick, thick * 0.62f, length * 1.03f, left > 1 ? 5 : 3, true);
+            if (left == 0) return;
+            Vector3 end = from + way * length;
+            int count = left > 1 ? 3 : 2;
+            float spin = (float)dice.NextDouble() * 6.28f;
+            for (int i = 0; i < count; i++)
+            {
+                float a = spin + i * 6.28f / count + (float)dice.NextDouble() * 0.7f, out_ = 0.55f + (float)dice.NextDouble() * 0.45f;
+                Vector3 next = way * 0.85f + new Vector3(Mathf.Cos(a) * out_ + 0.28f, 0.22f, Mathf.Sin(a) * out_);
+                Branch(s, place, end - way * (length * 0.04f * i), next, length * (0.62f + 0.16f * (float)dice.NextDouble()), thick * 0.55f, left - 1, dice);
+            }
         }
 
         private static Mesh Village(int kind)
@@ -394,13 +484,13 @@ namespace Runner.Game
         {
             var s = new Sculpt();
             int first = s.Count;
-            s.Paint(Shapes.Rock).Loft(new[]
+            s.Stuff(Sculpt.Of.Rock).Paint(Shapes.Rock).Loft(new[]
             {
                 Sculpt.Circle(9, 0.6f, 0.6f), Sculpt.Circle(9, 4.5f, 4.2f, 0.5f), Sculpt.Circle(9, 8f, 7.5f), Sculpt.Circle(9, 7.4f, 7f, 0.5f),
                 Sculpt.Circle(9, 5.6f, 5.2f), Sculpt.Circle(9, 4.4f, 4.2f, 0.5f)
             }, new[] { -16f, -9f, -1f, 6f, 12f, 17f });
             s.Roughen(first, 0.7f, 16.5f);
-            s.Fade(first, -16f, 14f, new Color(0.42f, 0.36f, 0.66f));
+            s.Fade(first, -16f, 14f, new Color(0.40f, 0.44f, 0.50f)).Stuff(Sculpt.Of.Plain);
             s.At(0f, 0f, 0f).Paint(Shapes.Grass).Loft(new[] { Sculpt.Circle(10, 4.7f, 4.4f), Sculpt.Circle(10, 4.2f, 4f) }, new[] { 16.6f, 17.3f });
             for (int i = 0; i < 11; i++)
             {
@@ -419,9 +509,9 @@ namespace Runner.Game
         {
             var s = new Sculpt();
             Ground(s, 0f, 0f, 0f, 4.2f, 5.6f, 2);
-            s.At(0f, 0f, 0f).Paint(Rgb(0xCDB3CC)).Loft(new[] { Sculpt.Circle(8, 1.7f, 1.7f, 0.5f), Sculpt.Circle(8, 1.1f, 1.1f, 0.5f) }, new[] { 0.1f, 5.6f });
-            s.Paint(Rgb(0x6E3560)).Loft(new[] { Sculpt.Circle(8, 1.35f, 1.35f, 0.5f), Sculpt.Circle(8, 0.08f, 0.08f, 0.5f) }, new[] { 5.5f, 7.3f });
-            s.Paint(Rgb(0xFFC56B), 1f).Box(0f, 1.4f, -1.52f, 0.7f, 1.3f, 0.2f).Box(0f, 3.7f, -1.3f, 0.5f, 0.7f, 0.15f);
+            s.At(0f, 0f, 0f).Stuff(Sculpt.Of.Stone).Paint(Raw(0x6A6E72)).Loft(new[] { Sculpt.Circle(12, 1.7f, 1.7f, 0.5f), Sculpt.Circle(12, 1.1f, 1.1f, 0.5f) }, new[] { 0.1f, 5.6f });
+            s.Stuff(Sculpt.Of.Slates).Paint(Raw(0x3E464F)).Loft(new[] { Sculpt.Circle(12, 1.35f, 1.35f, 0.5f), Sculpt.Circle(12, 0.08f, 0.08f, 0.5f) }, new[] { 5.5f, 7.3f }).Stuff(Sculpt.Of.Plain);
+            s.Paint(Shapes.Warm, 1f).Box(0f, 1.4f, -1.52f, 0.7f, 1.3f, 0.2f).Box(0f, 3.7f, -1.3f, 0.5f, 0.7f, 0.15f);
             s.Box(1.35f, 2.8f, 0f, 0.15f, 0.7f, 0.5f).Box(-1.35f, 2.8f, 0f, 0.15f, 0.7f, 0.5f);
             s.Paint(Shapes.DarkWood).Box(0f, 5.4f, -1.3f, 0.3f, 0.3f, 0.9f);
             House(s, 2.6f, 0.2f, 1.2f, 30f, 0.6f, 1);
@@ -438,7 +528,7 @@ namespace Runner.Game
                 s.At(0f, 0f, 0f, 0f, 0f, i * 90f + 12f);
                 s.Paint(Shapes.DarkWood).Box(0f, 1.9f, 0f, 0.13f, 3.8f, 0.1f);
                 s.Paint(Rgb(0xEAD9EE)).Box(0.45f, 2.3f, 0.02f, 0.75f, 2.7f, 0.05f);
-                s.Paint(Rgb(0xB9568F)).Box(0.45f, 3.3f, 0f, 0.77f, 0.5f, 0.06f).Box(0.45f, 1.5f, 0f, 0.77f, 0.4f, 0.06f);
+                s.Paint(Rgb(0x7A2E2C)).Box(0.45f, 3.3f, 0f, 0.77f, 0.5f, 0.06f).Box(0.45f, 1.5f, 0f, 0.77f, 0.4f, 0.06f);
             }
             s.At(0f, 0f, 0f).Paint(Shapes.Ink).Ball(0f, 0f, -0.06f, 0.25f, 0.25f, 0.2f, 7, false);
             return s.Done("sails");
@@ -473,7 +563,7 @@ namespace Runner.Game
                 }
                 s.Loft(outlines, y);
             }
-            s.Paint(Rgb(0xFFC56B), 1f).Pillar(0f, -2.62f, 0f, 0.4f, 0.52f, 0.14f, 8);
+            s.Paint(Shapes.Warm, 1f).Pillar(0f, -2.62f, 0f, 0.4f, 0.52f, 0.14f, 8);
             s.Paint(Rgb(0xE6C79A));
             for (int i = 0; i < 4; i++) s.At((i % 2 - 0.5f) * 0.8f, -3.2f, (i / 2 - 0.5f) * 0.8f).Box(0f, 0f, 0f, 0.05f, 1.3f, 0.05f);
             s.At(0f, 0f, 0f).Paint(Shapes.Wood).Box(0f, -4.1f, 0f, 1.05f, 0.75f, 1.05f, 0.1f);

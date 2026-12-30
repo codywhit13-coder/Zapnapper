@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Runner.Game
 {
@@ -9,7 +10,7 @@ namespace Runner.Game
     /// </summary>
     public sealed class Effects
     {
-        private const int Most = 700;
+        private const int Most = 900;
 
         private struct Dot { public Vector3 A, B; public float Size; public Color Color; public byte Kind; }
 
@@ -73,7 +74,7 @@ namespace Runner.Game
             r2.sharedMaterial = material;
             r2.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             r2.receiveShadows = false;
-            Camera.onPreCull += Upload;
+            RenderPipelineManager.beginCameraRendering += Upload;
         }
 
         public float Random(float from, float to) { return from + (float)_dice.NextDouble() * (to - from); }
@@ -131,6 +132,16 @@ namespace Runner.Game
             Add(at, at, radius, new Color(color.r * strength, color.g * strength, color.b * strength, light ? 0f : strength), 1);
         }
 
+        /// <summary>A lamp mirrored in wet stone: a long smear on the ground, pointing at the camera.</summary>
+        public void Shine(Vector3 at, float length, float width, Color color, float strength)
+        {
+            Vector3 toCamera = _camera.transform.localPosition - at;
+            toCamera.y = 0f;
+            strength *= Mathf.Clamp01((toCamera.magnitude - 6f) / 9f);      // gone before it can smear across the lens
+            if (strength <= 0f) return;
+            Add(at - toCamera.normalized * (length * 0.2f), at + toCamera.normalized * length, width, new Color(color.r * strength, color.g * strength, color.b * strength, 0f), 3);
+        }
+
         public void Streak(Vector3 a, Vector3 b, float width, Color color) { Add(a, b, width, color, 2); }
 
         /// <summary>A loose bit that flies off and fades. Colour alpha 0 = light, 1 = smoke.</summary>
@@ -146,11 +157,20 @@ namespace Runner.Game
                 Throw(at, new Vector3(Random(-1f, 1f), Random(-0.4f, 1.2f), Random(-1f, 1f)) * speed, life * Random(0.6f, 1.2f), size * Random(0.6f, 1.2f), color, 6f, 0f, true);
         }
 
+        /// <summary>Colours are chosen as they look on screen; the storm is lit in linear.</summary>
+        private static Color Linear(Color c)
+        {
+            if (c.a <= 0f) return new Color(c.r * Mathf.Sqrt(c.r) * 0.8f, c.g * Mathf.Sqrt(c.g) * 0.8f, c.b * Mathf.Sqrt(c.b) * 0.8f, 0f);
+            float by = 1f / c.a;
+            return new Color(c.r * c.r * by, c.g * c.g * by, c.b * c.b * by, c.a);
+        }
+
         /// <summary>Fills the mesh just before the camera draws.</summary>
-        private void Upload(Camera camera)
+        private void Upload(ScriptableRenderContext context, Camera camera)
         {
             if (camera != _camera) return;
             Vector3 right = camera.transform.right, up = camera.transform.up, eye = camera.transform.position;
+            Shader.SetGlobalVector("_StormEye", eye);
             for (int i = 0; i < Most; i++)
             {
                 int v = i * 4;
@@ -168,12 +188,18 @@ namespace Runner.Game
                     x = Vector3.Cross(along, eye - d.A).normalized * d.Size;
                     y = along * 0.5f;
                 }
+                if (d.Kind == 3)
+                {
+                    Vector3 along = d.B - d.A;
+                    x = Vector3.Cross(Vector3.up, along).normalized * d.Size;
+                    y = along * 0.5f;
+                }
                 Vector3 m = (d.A + d.B) * 0.5f;
                 _points[v] = m - x - y;
                 _points[v + 1] = m - x + y;
                 _points[v + 2] = m + x + y;
                 _points[v + 3] = m + x - y;
-                _colors[v] = _colors[v + 1] = _colors[v + 2] = _colors[v + 3] = d.Color;
+                _colors[v] = _colors[v + 1] = _colors[v + 2] = _colors[v + 3] = Linear(d.Color);
             }
             _mesh.vertices = _points;
             _mesh.colors = _colors;

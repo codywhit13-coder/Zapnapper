@@ -1,6 +1,13 @@
 {
     "name": "Runner.Editor",
-    "references": [ "Runner.Rules" ],
-    "includePlatforms": [ "Editor" ],
+    "references": [
+        "Runner.Rules",
+        "Runner.Game",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
     "autoReferenced": true
 }

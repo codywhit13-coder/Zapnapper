@@ -1,39 +1,46 @@
-// Soft dots and streaks: glows, shadows, smoke, rain. One draw call for all of them.
-// Alpha 0 adds light, alpha 1 covers what is behind.
+// Soft dots and streaks: glows, smoke, sparks, rain. One draw call for all of them.
+// Alpha 0 adds light, alpha 1 covers what is behind. Colours may be brighter than white.
 Shader "Runner/Sprites"
 {
     Properties { _MainTex ("Dot", 2D) = "white" {} }
     SubShader
     {
-        Tags { "RenderType" = "Transparent" "Queue" = "Transparent" }
+        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Transparent" "Queue" = "Transparent" }
         Pass
         {
+            Tags { "LightMode" = "UniversalForward" }
             Blend One OneMinusSrcAlpha
             ZWrite Off
             Cull Off
-            CGPROGRAM
+            HLSLPROGRAM
+            #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
-            #include "Runner.cginc"
+            #pragma multi_compile_instancing
+            #include "Storm.hlsl"
 
-            sampler2D _MainTex;
+            TEXTURE2D(_MainTex);
+            SAMPLER(sampler_MainTex);
+            CBUFFER_START(UnityPerMaterial)
+                float4 _MainTex_ST;
+            CBUFFER_END
 
-            struct appdata { float4 vertex : POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; };
-            struct v2f { float4 pos : SV_POSITION; fixed4 color : COLOR0; float2 uv : TEXCOORD0; };
+            struct Corner { float4 vertex : POSITION; half4 color : COLOR; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Dot { float4 pos : SV_POSITION; half4 color : COLOR0; float2 uv : TEXCOORD0; };
 
-            v2f vert (appdata v)
+            Dot vert (Corner v)
             {
-                v2f o;
-                float3 world = mul(unity_ObjectToWorld, v.vertex).xyz;
-                float fade = 1 - saturate((distance(world, _WorldSpaceCameraPos) - _RunnerHaze.x) / (_RunnerHaze.y - _RunnerHaze.x));
-                o.pos = UnityObjectToClipPos(v.vertex);
-                o.color = v.color * fade;
+                Dot o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                float3 world = Bend(TransformObjectToWorld(v.vertex.xyz));
+                o.pos = TransformWorldToHClip(world);
+                o.color = v.color * Clear(distance(world, _StormEye.xyz));
                 o.uv = v.uv;
                 return o;
             }
 
-            fixed4 frag (v2f i) : SV_Target { return i.color * tex2D(_MainTex, i.uv).a; }
-            ENDCG
+            half4 frag (Dot i) : SV_Target { return i.color * SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, i.uv).a; }
+            ENDHLSL
         }
     }
 }

@@ -45,6 +45,7 @@ namespace Runner.Game
         {
             _folder = Argument("-check");
             if (_folder == null) return;
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-calm") >= 0) Choices.PretendCalm();
             float.TryParse(Argument("-notch-top"), NumberStyles.Float, CultureInfo.InvariantCulture, out _notchTop);
             float.TryParse(Argument("-notch-bottom"), NumberStyles.Float, CultureInfo.InvariantCulture, out _notchBottom);
             _view = GetComponentInChildren<Camera>();
@@ -68,6 +69,7 @@ namespace Runner.Game
             FitHud();
             for (int i = 0; i < 90; i++) Advance(Tick);
             yield return Picture("01-title");
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-models") >= 0) { yield return CloseUps(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-film") >= 0) { yield return Film(); yield break; }
 
             var normal = new Scene { Seed = 7 };
@@ -122,7 +124,7 @@ namespace Runner.Game
             // The longest texts the game can show.
             _hud.Score(1234567);
             _hud.ShowEnd(1234567, "Two stumbles. The cloud caught you.", "The Cloud: That looked very stationary.", "Best: 1234567 m", false);
-            _hud.Readout("Step 4 test build    120 fps    slowest 1000 ms    20.0 m/s");
+            _hud.Readout("Storm test build    120 fps    slowest 1000 ms    20.0 m/s");
             yield return Picture("18-longest-text");
             _hud.OpenSettings();
             yield return Picture("30-settings");
@@ -132,6 +134,7 @@ namespace Runner.Game
             _hud.Pop("Bolt full! Jump to glide", 1f);
             yield return Picture("29-longest-pop");
 
+            yield return Flicker();
             yield return Speed();
             yield return Hear();
             string button = _hud.TryButtons();
@@ -142,6 +145,59 @@ namespace Runner.Game
                 Screen.width, Screen.height, _left, _right, _low, _high));
             if (_left < 0f || _right > 1f || _low < 0f || _high > 1f) _report.AppendLine("PROBLEM: the runner left the screen");
             File.WriteAllText(Path.Combine(_folder, "report.txt"), _report.ToString());
+            Application.Quit();
+        }
+
+        /// <summary>With -models: the thief from all sides, the cloud in each mood, and houses from near by.</summary>
+        private IEnumerator CloseUps()
+        {
+            _hud.ShowRun();
+            Transform hero = _heroShape, cloud = transform.Find("Cloud"), eye = _view.transform;
+            var sizes = new SortedDictionary<string, int>();
+            foreach (MeshFilter f in GetComponentsInChildren<MeshFilter>(true)) if (f.sharedMesh != null) sizes[f.sharedMesh.name] = f.sharedMesh.vertexCount;
+            foreach (var size in sizes) if (size.Value > 2000) Debug.Log("CORNERS " + size.Key + " " + size.Value);
+            var scene = new Scene { Seed = 11 };
+            Play(scene);
+            for (int i = 0; i < 130; i++) MoveOn(scene);
+            foreach (int turn in new[] { 0, 50, 130, 180, 270 })
+            {
+                for (int i = 0; i < 7; i++) MoveOn(scene);
+                eye.position = hero.position + Quaternion.Euler(0f, turn, 0f) * new Vector3(0f, 1.35f, -2.5f);
+                eye.LookAt(hero.position + Vector3.up * 0.95f);
+                _view.fieldOfView = 50f;
+                yield return Picture("m-run" + turn);
+            }
+            for (int i = 0; i < 20000 && !(_run.Gliding && _run.GlideTick > 40); i++) MoveOn(scene);
+            eye.position = hero.position + new Vector3(1.4f, 1.7f, -3.1f);
+            eye.LookAt(hero.position + Vector3.up * 1.1f);
+            yield return Picture("m-glide");
+            Prepare(5, true);
+            for (int i = 0; i < 60; i++) { Scenery(Tick); _runnerView.DrawTitle(Tick); }
+            eye.position = hero.position + new Vector3(0.35f, 1.62f, 0.95f);
+            eye.LookAt(hero.position + Vector3.up * 1.52f);
+            yield return Picture("m-face");
+            _runnerView.DrawTitle(0f);
+            eye.position = cloud.position + cloud.rotation * new Vector3(0f, 0f, -5.4f);
+            eye.LookAt(cloud.position);
+            yield return Picture("m-cloud-angry");
+            Scene crash = FindEnding(RunEnd.Crashed);
+            Play(crash);
+            for (int i = 0; i < 20000 && _run.End == RunEnd.None; i++) MoveOn(crash);
+            for (int i = 0; i < 55; i++) Advance(Tick);
+            eye.position = cloud.position + cloud.rotation * new Vector3(0f, 0f, -5.4f);
+            eye.LookAt(cloud.position);
+            yield return Picture("m-cloud-smug");
+            foreach (string kind in new[] { "village", "cliff", "mill", "trees" })
+                foreach (MeshFilter f in GetComponentsInChildren<MeshFilter>())
+                {
+                    if (f.sharedMesh == null || f.sharedMesh.name != kind) continue;
+                    float far = kind == "cliff" ? 21f : kind == "trees" ? 8f : 13f;
+                    Vector3 middle = f.transform.position + Vector3.up * (kind == "cliff" ? 8f : 2.2f);
+                    eye.position = middle + new Vector3(-0.55f, 0.25f, -0.8f).normalized * far;
+                    eye.LookAt(middle);
+                    yield return Picture("m-" + kind);
+                    break;
+                }
             Application.Quit();
         }
 
@@ -164,6 +220,56 @@ namespace Runner.Game
             Application.Quit();
         }
 
+        /// <summary>
+        /// Two seconds of a fully charged bolt close to the camera, where it lights the most. Counts how much
+        /// of the screen flashes more than three times in a second, as the web's accessibility rules define a flash:
+        /// a rise and a fall of at least a tenth of full brightness. A quarter of the screen is the limit.
+        /// </summary>
+        private IEnumerator Flicker()
+        {
+            const int across = 24, down = 48, frames = 120;
+            Prepare(5, true);
+            _state = State.Title;
+            _hud.ShowTitle("");
+            _runnerView.TitleCharge = 1f;
+            var last = new float[across * down];        // brightness at the latest turning point
+            var way = new int[across * down];
+            var turns = new List<int>[across * down];
+            for (int i = 0; i < turns.Length; i++) turns[i] = new List<int>();
+            int w = Screen.width, h = Screen.height;
+            var shot = new Texture2D(w, h, TextureFormat.RGB24, false);
+            for (int f = 0; f < frames + 20; f++)
+            {
+                Advance(Tick);
+                yield return new WaitForEndOfFrame();
+                shot.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+                Color32[] pixels = shot.GetPixels32();
+                for (int i = 0; i < last.Length; i++)
+                {
+                    float light = 0f;
+                    int x0 = i % across * w / across, y0 = i / across * h / down;
+                    for (int k = 0; k < 16; k++)
+                    {
+                        Color c = ((Color)pixels[(y0 + k / 4 * h / down / 4) * w + x0 + k % 4 * w / across / 4]).linear;
+                        light += (0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b) / 16f;
+                    }
+                    if (f < 20) { last[i] = light; continue; }      // the light settles first
+                    float change = light - last[i];
+                    if (way[i] != 0 && change * way[i] > 0f) last[i] = light;
+                    else if (Mathf.Abs(change) >= 0.1f) { way[i] = change > 0f ? 1 : -1; last[i] = light; turns[i].Add(f); }
+                }
+            }
+            Destroy(shot);
+            _runnerView.TitleCharge = 0.4f;
+            int flashing = 0;
+            foreach (List<int> t in turns)
+                for (int k = 0; k + 6 < t.Count; k++)
+                    if (t[k + 6] - t[k] <= 60) { flashing++; break; }     // seven turns: more than three pairs
+            float part = flashing / (float)turns.Length;
+            _report.AppendLine(string.Format(CultureInfo.InvariantCulture, "flicker: {0:0.0}% of the screen flashes more than three times a second (limit 25%)", part * 100f));
+            if (part > 0.10f) _report.AppendLine("PROBLEM: too much of the screen flickers");
+        }
+
         /// <summary>How much there is to draw, and how long the game's own work takes per frame, over a long run at top speed.</summary>
         private IEnumerator Speed()
         {
@@ -184,6 +290,7 @@ namespace Runner.Game
                 if (i % 150 != 0) continue;
                 int things = 0, corners = 0;
                 Plane[] view = GeometryUtility.CalculateFrustumPlanes(_view);
+                foreach (SkinnedMeshRenderer r in FindObjectsByType<SkinnedMeshRenderer>(FindObjectsSortMode.None)) { things++; corners += r.sharedMesh.vertexCount; }
                 foreach (MeshRenderer r in FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
                 {
                     if (!GeometryUtility.TestPlanesAABB(view, r.bounds)) continue;

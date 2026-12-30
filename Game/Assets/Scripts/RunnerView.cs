@@ -14,7 +14,8 @@ namespace Runner.Game
         private readonly Effects _effects;
         private readonly Transform _hero;
         private readonly HeroView _figure;
-        private readonly BoltView _bolt;
+        private readonly StolenBolt _bolt;
+        private readonly Transform _root;
         private readonly Transform _wing;
         private readonly CloudView _cloud;
 
@@ -40,6 +41,9 @@ namespace Runner.Game
         /// <summary>Set when a foot lands. Whoever plays the sound clears it.</summary>
         public bool FootDown;
 
+        /// <summary>How lively the bolt is on the title screen.</summary>
+        public float TitleCharge = 0.4f;
+
         public float CameraYaw { get { return _camera.transform.localEulerAngles.y; } }
 
         public RunnerView(Shapes shapes, PathMap path, Settings settings, Camera camera, Transform root, Effects effects)
@@ -52,7 +56,8 @@ namespace Runner.Game
             _hero = new GameObject("Hero").transform;
             _hero.SetParent(root, false);
             _figure = new HeroView(shapes, _hero);
-            _bolt = new BoltView(shapes, _figure.Hug);
+            _root = root;
+            _bolt = Object.Instantiate(Resources.Load<StolenBolt>("StolenBolt"), _figure.Hand, false);     // once, at start-up
             _wing = shapes.Part(WingMesh(), _hero, Vector3.zero);
             _cloud = new CloudView(shapes, root, effects);
         }
@@ -60,15 +65,15 @@ namespace Runner.Game
         /// <summary>A patched kite that opens for a glide.</summary>
         private static Mesh WingMesh()
         {
-            Color pink = new Color(1f, 0.50f, 0.68f), cream = new Color(1f, 0.90f, 0.72f), rib = new Color(0.36f, 0.22f, 0.30f);
+            Color pink = new Color(0.62f, 0.16f, 0.13f), cream = new Color(0.62f, 0.60f, 0.55f), rib = new Color(0.20f, 0.16f, 0.13f);
             var s = new Sculpt();
             for (int side = -1; side <= 1; side += 2)
             {
                 Matrix4x4 place = Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(0f, 0f, side * 13f) * Quaternion.Euler(90f, 0f, 0f), Vector3.one);
                 s.Place = place;
-                s.Paint(pink, 0.22f).Slab(new[] { new Vector2(0f, 0.75f), new Vector2(side * 0.95f, 0.28f), new Vector2(0f, -0.45f) }, 0f, 0.05f);
-                s.Paint(cream, 0.22f).Slab(new[] { new Vector2(side * 0.95f, 0.28f), new Vector2(side * 0.72f, -0.55f), new Vector2(0f, -0.45f) }, 0f, 0.05f);
-                s.Paint(pink, 0.22f).Slab(new[] { new Vector2(side * 0.95f, 0.28f), new Vector2(side * 1.85f, -0.32f), new Vector2(side * 0.72f, -0.55f) }, 0f, 0.05f);
+                s.Paint(pink, 0.08f).Slab(new[] { new Vector2(0f, 0.75f), new Vector2(side * 0.95f, 0.28f), new Vector2(0f, -0.45f) }, 0f, 0.05f);
+                s.Paint(cream, 0.05f).Slab(new[] { new Vector2(side * 0.95f, 0.28f), new Vector2(side * 0.72f, -0.55f), new Vector2(0f, -0.45f) }, 0f, 0.05f);
+                s.Paint(pink, 0.08f).Slab(new[] { new Vector2(side * 0.95f, 0.28f), new Vector2(side * 1.85f, -0.32f), new Vector2(side * 0.72f, -0.55f) }, 0f, 0.05f);
                 s.Paint(rib).Bar(0f, 0.75f, side * 1.85f, -0.30f, 0.06f, -0.02f, 0.08f);
                 s.Bar(0f, 0.1f, side * 0.95f, 0.26f, 0.045f, -0.02f, 0.07f);
             }
@@ -87,11 +92,9 @@ namespace Runner.Game
             _lateTurnOffset = Vector3.zero;
             _glide = _roll = _wobble = _low = _endTime = 0f;
             _cloud.Begin();
-            _bolt.Whole.SetParent(_figure.Hug, false);
-            _bolt.Whole.localPosition = Vector3.zero;
-            _bolt.Whole.localRotation = Quaternion.identity;
-            _bolt.Whole.localScale = Vector3.one;
             _figure.Begin();
+            _bolt.transform.SetParent(_figure.Hand, false);
+            Hold(0f);
         }
 
         /// <summary>Call after every rules step.</summary>
@@ -118,8 +121,9 @@ namespace Runner.Game
         private void React(StepEvents e)
         {
             Vector3 feet = _place + Vector3.up * 0.1f, chest = _place + Vector3.up * 1.2f;
-            var dust = new Color(0.36f, 0.31f, 0.50f, 0.5f);
-            var gold = new Color(1f, 0.78f, 0.25f, 0f);
+            var dust = new Color(0.20f, 0.23f, 0.27f, 0.45f);     // spray from the wet stone
+            var gold = new Color(1.6f, 1.1f, 0.35f, 0f);
+            var blue = new Color(1.0f, 2.0f, 4.0f, 0f);
             if ((e & StepEvents.Stumbled) != 0)
             {
                 _wobble = 1f;
@@ -133,9 +137,9 @@ namespace Runner.Game
             if ((e & StepEvents.RingTaken) != 0) _effects.Burst(chest, 14, 5.5f, 0.05f, new Color(0.45f, 1f, 0.8f, 0f), 0.5f);
             if ((e & StepEvents.NearMiss) != 0) _effects.Burst(chest, 12, 5f, 0.045f, new Color(0.75f, 0.85f, 1f, 0f));
             if ((e & StepEvents.PerfectTurn) != 0) _effects.Burst(feet, 16, 6f, 0.055f, gold, 0.55f);
-            if ((e & StepEvents.BoltFull) != 0) _effects.Burst(chest, 22, 6.5f, 0.06f, gold, 0.7f);
-            if ((e & StepEvents.GlideStarted) != 0) _effects.Burst(feet, 30, 9f, 0.07f, new Color(1f, 0.88f, 0.5f, 0f), 0.8f);
-            if ((e & StepEvents.GlideEnded) != 0) { _shake = Mathf.Max(_shake, 0.35f); _effects.Burst(feet, 12, 5f, 0.05f, gold); }
+            if ((e & StepEvents.BoltFull) != 0) _effects.Burst(chest, 26, 6.5f, 0.04f, blue, 0.7f);
+            if ((e & StepEvents.GlideStarted) != 0) _effects.Burst(feet, 34, 9f, 0.045f, blue, 0.8f);
+            if ((e & StepEvents.GlideEnded) != 0) { _shake = Mathf.Max(_shake, 0.35f); _effects.Burst(feet, 14, 5f, 0.04f, blue); }
         }
 
         /// <summary>Feet sink a little while there is still time for a late jump.</summary>
@@ -153,8 +157,9 @@ namespace Runner.Game
             _wing.gameObject.SetActive(false);
             _figure.Move(HeroView.Act.Idle, 0f, 0f, dt);
             _figure.Trail(new Vector3(0.25f, 0f, -1f).normalized, 4f, dt);
-            _bolt.Whole.localRotation = Quaternion.Euler(0f, 165f, 0f);
-            _bolt.Animate(0.55f, 0f, dt, Choices.Calm);
+            _bolt.Animate(TitleCharge, 0f, dt, Choices.Calm);
+            Hold(0f);
+            _bolt.Trail(_effects, _root.position, Vector3.forward, 0f, 0.4f, dt, Choices.Calm);
             BoltLight(0.6f);
             Shadow(Vector3.zero, 0f, true);
             _cameraYaw = 0f;
@@ -211,7 +216,7 @@ namespace Runner.Game
             if (footUp != _footWasUp && act == HeroView.Act.Run)
             {
                 FootDown = true;
-                _effects.Throw(position + Vector3.up * 0.06f, new Vector3(_effects.Random(-0.5f, 0.5f), 0.5f, _effects.Random(-0.5f, 0.5f)), 0.28f, 0.1f, new Color(0.30f, 0.26f, 0.44f, 0.4f), 0f, 0.7f);
+                _effects.Throw(position + Vector3.up * 0.06f, new Vector3(_effects.Random(-0.5f, 0.5f), 0.5f, _effects.Random(-0.5f, 0.5f)), 0.28f, 0.1f, new Color(0.18f, 0.21f, 0.25f, 0.38f), 0f, 0.7f);
             }
             _footWasUp = footUp;
 
@@ -221,10 +226,10 @@ namespace Runner.Game
             _wing.localRotation = Quaternion.Euler(-27f, 0f, _roll * 1.2f + (Choices.Calm ? 0f : Mathf.Sin(Time.unscaledTime * 6f) * 2f));
 
             _low = Mathf.MoveTowards(_low, run.Sliding ? 1f : 0f, dt * 9f);
-            _figure.HoldBolt(_bolt.Whole, _low, open);
-            _bolt.Whole.localRotation = Quaternion.Euler(52f * _low, 165f * Ease(_title), 0f);
             float charge = ChargeShown(run, _s);
             _bolt.Animate(charge, 0f, dt, Choices.Calm);
+            Hold(_low);
+            _bolt.Trail(_effects, _root.position, PathMap.Forward(yaw), speed, charge, dt, Choices.Calm);
             BoltLight(charge);
             bool overGap = next.Kind == RowKind.Gap && !next.Cleared && run.PositionMm > next.StartMm && run.PositionMm < next.EndMm;
             if (!overGap) Shadow(position, height, false);
@@ -234,19 +239,24 @@ namespace Runner.Game
             _cloud.Chase(run, _s, position, yaw, _camera.transform.localPosition, dt);
         }
 
+        /// <summary>The bolt sits in the thief's fist but keeps upright, however the arm swings.</summary>
+        private void Hold(float low)
+        {
+            Transform bolt = _bolt.transform;
+            bolt.rotation = _hero.rotation * Quaternion.Euler(Mathf.Lerp(-10f, 62f, low), 0f, Mathf.Lerp(-13f, -6f, low) + _roll * 0.5f);
+            bolt.position = _figure.Hand.position + bolt.rotation * new Vector3(0f, Mathf.Lerp(0.16f, 0.34f, low), 0f);
+        }
+
         private void Shadow(Vector3 at, float height, bool wide)
         {
             float size = Mathf.Lerp(0.85f, 1.5f, height / 7f);
-            _effects.Ground(new Vector3(at.x, 0.04f, at.z), wide ? 1f : size, new Color(0.07f, 0.03f, 0.16f), Mathf.Lerp(0.72f, 0.3f, height / 5f), false);
+            _effects.Ground(new Vector3(at.x, 0.04f, at.z), wide ? 1f : size, new Color(0.02f, 0.025f, 0.035f), Mathf.Lerp(0.6f, 0.3f, height / 5f), false);
         }
 
         /// <summary>The bolt lights up its surroundings as it charges.</summary>
         private void BoltLight(float charge)
         {
-            Vector3 p = _bolt.Whole.position - _hero.parent.position;
-            float pulse = 1f + 0.08f * Mathf.Sin(Time.unscaledTime * 9f);
-            _effects.Glow(p, Mathf.Lerp(0.8f, 1.9f, charge) * pulse, Shapes.Bolt, Mathf.Lerp(0.22f, 0.6f, charge));
-            if (charge > 0.35f && p.y < 3f) _effects.Ground(new Vector3(p.x, 0.045f, p.z), 2.6f * charge, Shapes.Bolt, 0.32f * charge, true);
+            _effects.Glow(_bolt.transform.position - _root.position, Mathf.Lerp(0.9f, 1.7f, charge), Shapes.Bolt, Mathf.Lerp(0.16f, 0.34f, charge));
         }
 
         private void Trails(Run run, HeroView.Act act, float charge, Vector3 position, float yaw, float dt)
@@ -255,18 +265,15 @@ namespace Runner.Game
             if (_tick > 0f) return;
             _tick = 0.045f;
             Vector3 forward = PathMap.Forward(yaw), right = PathMap.Right(yaw);
-            Vector3 bolt = _bolt.Whole.position - _hero.parent.position;
             if (act == HeroView.Act.Slide)
-                _effects.Throw(position + Vector3.up * 0.1f + right * _effects.Random(-0.3f, 0.3f), forward * 2f + Vector3.up * _effects.Random(0.5f, 1.4f), 0.35f, 0.14f, new Color(0.36f, 0.31f, 0.50f, 0.5f), 0f, 1f);
-            if (charge > 0.45f && _effects.Random(0f, 1f) < charge)
-                _effects.Throw(bolt, new Vector3(_effects.Random(-2f, 2f), _effects.Random(-0.5f, 2.5f), _effects.Random(-2f, 2f)) + forward * 5f, 0.28f, 0.035f, new Color(1f, 0.85f, 0.4f, 0f), 3f, 0f, true);
+                _effects.Throw(position + Vector3.up * 0.1f + right * _effects.Random(-0.3f, 0.3f), forward * 2f + Vector3.up * _effects.Random(0.5f, 1.4f), 0.35f, 0.14f, new Color(0.22f, 0.25f, 0.29f, 0.5f), 0f, 1f);
             if (!run.Gliding) return;
             for (int side = -1; side <= 1; side += 2)
-                _effects.Throw(position + right * (side * 1.75f) + Vector3.up * 1.95f, forward * 5f, 0.4f, 0.05f, new Color(0.9f, 0.55f, 0.75f, 0f), 0f, 0f, true);
+                _effects.Throw(position + right * (side * 1.75f) + Vector3.up * 1.95f, forward * 5f, 0.4f, 0.05f, new Color(0.5f, 0.6f, 0.7f, 0f), 0f, 0f, true);
             if (Choices.Calm) return;
             // Streaks of air rushing past.
             Vector3 ahead = position + forward * 26f + right * _effects.Random(-9f, 9f) + Vector3.up * _effects.Random(-4f, 5f);
-            _effects.Throw(ahead, -forward * 22f, 0.9f, 0.03f, new Color(0.42f, 0.38f, 0.6f, 0f), 0f, 0f, true);
+            _effects.Throw(ahead, -forward * 22f, 0.9f, 0.03f, new Color(0.35f, 0.40f, 0.48f, 0f), 0f, 0f, true);
         }
 
         /// <summary>Bolt charge from 0 to 1. A glide drains it, ready for landing.</summary>
@@ -314,12 +321,12 @@ namespace Runner.Game
         {
             if (_endTime == 0f)
             {
-                _bolt.Whole.SetParent(_hero.parent, true);
+                _bolt.transform.SetParent(_hero.parent, true);
                 _wing.gameObject.SetActive(false);
                 _shake = run.End == RunEnd.Crashed ? 1f : 0f;
                 if (run.End == RunEnd.Crashed)
                     for (int i = 0; i < 9; i++)
-                        _effects.Throw(_place + Vector3.up, new Vector3(_effects.Random(-3f, 3f), _effects.Random(0f, 3f), _effects.Random(-3f, 3f)), 0.55f, 0.3f, new Color(0.45f, 0.38f, 0.55f, 0.6f), 0f, 1.4f);
+                        _effects.Throw(_place + Vector3.up, new Vector3(_effects.Random(-3f, 3f), _effects.Random(0f, 3f), _effects.Random(-3f, 3f)), 0.55f, 0.3f, new Color(0.24f, 0.26f, 0.30f, 0.6f), 0f, 1.4f);
             }
             _endTime += dt;
             float t = _endTime;
@@ -369,10 +376,9 @@ namespace Runner.Game
             meet.y = Mathf.Max(meet.y, 3.2f);
             Vector3 away = Vector3.up * (Mathf.SmoothStep(0f, 1f, (t - 0.9f) / 1.2f) * 0.5f);
             _cloud.Snatch(meet + Vector3.up * 0.7f + away, _camera.transform.localPosition, dt);
-            _bolt.Whole.localPosition = Vector3.Lerp(_place + Vector3.up * 1.2f, _cloud.Grip, rise);
-            _bolt.Whole.localRotation = Quaternion.LookRotation(_bolt.Whole.localPosition - _camera.transform.localPosition) * Quaternion.Euler(0f, 0f, Mathf.Sin(t * 14f) * 14f * Mathf.Clamp01(2f - t));
-            _bolt.Whole.localScale = Vector3.one * 1.1f;
-            _bolt.Animate(0.4f, rise, dt, true);
+            _bolt.transform.localPosition = Vector3.Lerp(_place + Vector3.up * 1.2f, _cloud.Grip, rise);
+            _bolt.transform.localRotation = Quaternion.LookRotation(_bolt.transform.localPosition - _camera.transform.localPosition) * Quaternion.Euler(0f, 0f, Choices.Calm ? 0f : Mathf.Sin(t * 14f) * 14f * Mathf.Clamp01(2f - t));
+            _bolt.Animate(0.7f, rise, dt, Choices.Calm);
             BoltLight(0.5f);
 
             // The camera keeps still, apart from the bump.

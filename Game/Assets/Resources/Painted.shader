@@ -1,66 +1,180 @@
-// Everything solid. Colours come from the mesh itself; a mesh colour's alpha says how much it glows.
-// Light is worked out per corner of the mesh, which is very cheap on phones.
+// Everything built: a curved-world, physically based, rain-soaked surface.
+// Colours come from the mesh; a mesh colour's alpha says how much it glows.
+// uv = where on the surface, in metres; uv.z = what it is made of (see Sculpt.Stuff).
 Shader "Runner/Painted"
 {
     Properties
     {
         _Color ("Tint", Color) = (1,1,1,1)
         _Glow ("Extra glow", Range(0,1)) = 0
+        _Smooth ("Smoothness when damp", Range(0,1)) = 0.58
+        [Toggle(_WET)] _Wet ("Puddles, running water and material detail", Float) = 0
     }
     SubShader
     {
-        Tags { "RenderType" = "Opaque" "Queue" = "Geometry" }
+        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Opaque" "Queue" = "Geometry" }
+
+        HLSLINCLUDE
+        #include "Storm.hlsl"
+        CBUFFER_START(UnityPerMaterial)
+            half4 _Color;
+            half _Glow;
+            half _Smooth;
+            half _Wet;
+        CBUFFER_END
+        ENDHLSL
+
         Pass
         {
-            CGPROGRAM
+            Name "ForwardLit"
+            Tags { "LightMode" = "UniversalForward" }
+            HLSLPROGRAM
+            #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
-            #include "Runner.cginc"
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma multi_compile_local_fragment _ _WET
+            #include "StormLit.hlsl"
 
-            fixed4 _Color;
-            fixed _Glow;
-
-            struct appdata
+            struct Corner
             {
                 float4 vertex : POSITION;
                 float3 normal : NORMAL;
-                fixed4 color : COLOR;
+                half4 color : COLOR;
+                float3 uv : TEXCOORD0;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
-            struct v2f
+            struct Dot
             {
                 float4 pos : SV_POSITION;
-                fixed4 color : COLOR0;
+                float3 flat : TEXCOORD0;        // before bending, so the wet pattern stays put
+                float3 world : TEXCOORD1;
+                half3 normal : TEXCOORD2;
+                float3 uv : TEXCOORD3;
+                half4 color : COLOR0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
-            v2f vert (appdata v)
+            Dot vert (Corner v)
             {
-                v2f o;
+                Dot o;
                 UNITY_SETUP_INSTANCE_ID(v);
-                float3 world = mul(unity_ObjectToWorld, v.vertex).xyz;
-                float3 normal = UnityObjectToWorldNormal(v.normal);
-                float3 eye = _WorldSpaceCameraPos - world;
-                float distance = length(eye);
-                eye /= distance;
-
-                fixed3 paint = v.color.rgb * _Color.rgb;
-                fixed3 light = lerp(fixed3(0.40, 0.34, 0.56), fixed3(0.72, 0.68, 0.88), normal.y * 0.5 + 0.5);
-                light += fixed3(0.56, 0.49, 0.40) * saturate(dot(normal, _RunnerLight.xyz));
-                float rim = 1 - saturate(dot(normal, eye));
-                fixed3 lit = paint * light + fixed3(0.42, 0.26, 0.50) * (rim * rim * rim * 0.45);
-                lit = lerp(lit, paint, saturate(v.color.a + _Glow));
-
-                o.pos = UnityObjectToClipPos(v.vertex);
-                // Glowing things stay visible a little further through the haze.
-                o.color.rgb = lerp(lit, SkyColor(-eye), HazeAt(world, distance));
-                o.color.a = 1;
+                UNITY_TRANSFER_INSTANCE_ID(v, o);
+                o.flat = TransformObjectToWorld(v.vertex.xyz);
+                o.world = Bend(o.flat);
+                o.normal = TransformObjectToWorldNormal(v.normal);
+                o.color = v.color;
+                o.uv = v.uv;
+                o.pos = TransformWorldToHClip(o.world);
                 return o;
             }
 
-            fixed4 frag (v2f i) : SV_Target { return i.color; }
-            ENDCG
+            half Hash(float2 p) { p = frac(p * float2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return frac((p.x + p.y) * p.x); }
+
+            // Rows of blocks: x = darkness of the joints, y = a random tone for each block.
+            half2 Blocks(float2 uv, float2 size, half joint)
+            {
+                float row = floor(uv.y / size.y);
+                float2 q = float2(uv.x / size.x + 0.5 * row + 0.37 * Hash(float2(row, 3.7)), uv.y / size.y);
+                float2 cell = floor(q);
+                float2 edge = min(frac(q), 1 - frac(q)) * size;
+                return half2(1 - smoothstep(joint * 0.4, joint, min(edge.x, edge.y)), Hash(cell + 0.5));
+            }
+
+            // What the thing is made of. Far away it fades out, so that it never shimmers.
+            void Stuff(float3 uv, half4 grain, inout half3 paint, inout half smooth)
+            {
+                half near = saturate(1.3 - 22 * max(fwidth(uv.x), fwidth(uv.y)));
+                int kind = (int)(uv.z + 0.5);
+                half shade = 1, shine = 0;
+                if (kind == 1)          // stone blocks
+                {
+                    half2 b = Blocks(uv.xy, float2(0.46, 0.24), 0.028);
+                    shade = (0.72 + 0.5 * b.y) * (1 - 0.65 * b.x) * (0.8 + 0.4 * grain.r); shine = -0.12 * b.x;
+                }
+                else if (kind == 2)     // boards
+                {
+                    float q = uv.x / 0.21; half edge = min(frac(q), 1 - frac(q)) * 0.21;
+                    shade = (0.74 + 0.42 * Hash(float2(floor(q), 7.3))) * (1 - 0.6 * (1 - smoothstep(0.004, 0.014, edge))) * (0.68 + 0.62 * grain.r);
+                    shine = 0.10;
+                }
+                else if (kind == 3)     // slates
+                {
+                    half2 b = Blocks(uv.xy, float2(0.25, 0.20), 0.020);
+                    half lap = frac(uv.y / 0.20);
+                    shade = (0.60 + 0.70 * b.y) * (1 - 0.6 * b.x) * (0.78 + 0.34 * lap); shine = 0.16 - 0.25 * b.x + 0.12 * b.y;
+                }
+                else if (kind == 4)     // old plaster
+                {
+                    shade = 0.50 + 0.85 * grain.r; shine = -0.18;
+                    paint = lerp(paint, paint * half3(0.72, 0.80, 0.78), smoothstep(0.55, 0.75, grain.r));
+                }
+                else if (kind == 5)     // rock in layers
+                {
+                    shade = 0.52 + 0.95 * grain.r; shine = 0.05 - 0.2 * grain.r;
+                }
+                else if (kind == 6)     // canvas
+                {
+                    shade = 0.80 + 0.40 * grain.r; shine = -0.15;
+                }
+                half amount = kind >= 4 ? 1 : near;
+                paint *= lerp(1, shade, amount);
+                smooth += shine * amount;
+            }
+
+            half4 frag (Dot i) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(i);
+                half3 n = normalize(i.normal);
+                half3 v = normalize(_StormEye.xyz - i.world);
+                half glow = saturate(i.color.a + _Glow);
+                half3 paint = Paint(i.color.rgb) * _Color.rgb;
+                half smooth = _Smooth, puddle = 0;
+
+                #if defined(_WET)
+                // Water: puddles and rings of rain on flat ground, running streaks on walls.
+                half up = saturate(n.y * 2.5 - 1.4);
+                float2 ground = i.flat.xz;
+                float2 wall = float2(i.flat.x + i.flat.z, i.flat.y * 0.13);
+                int kind = (int)(i.uv.z + 0.5);
+                float2 grainAt = kind == 0 ? lerp(wall * 0.55 + float2(0, _Time.y * 0.05), ground * 0.21, up)
+                    : kind == 2 ? i.uv.xy * float2(1.7, 0.16) : kind == 5 ? i.uv.xy * float2(0.07, 0.24) : i.uv.xy * float2(0.38, 0.20);
+                half4 fine = SAMPLE_TEXTURE2D(_StormNoise, sampler_StormNoise, grainAt);
+                half broad = SAMPLE_TEXTURE2D(_StormNoise, sampler_StormNoise, ground * 0.045).r;
+                puddle = smoothstep(0.49, 0.60, broad * 0.7 + fine.r * 0.3) * up;
+                half2 drops = SAMPLE_TEXTURE2D(_StormNoise, sampler_StormNoise, ground * 0.49 + float2(_Time.y * 0.31, _Time.y * -0.23)).gb - 0.5;
+                half2 slope = lerp((fine.gb - 0.5) * 0.40, drops * 0.18, puddle);
+                n = normalize(n + half3(slope.x, 0, slope.y) * up + half3(slope.x, slope.y * 0.6, -slope.x) * ((1 - up) * 0.6));
+                Stuff(i.uv, fine, paint, smooth);
+                smooth = lerp(smooth + (fine.r - 0.5) * 0.30, 0.94, puddle);
+                #endif
+
+                half3 c = StormLight(paint * (lerp(1.0, 0.45, puddle) * (1 - glow)), smooth, 1, n, v, i.world);
+                // Glow is brighter than white, so that Bloom picks it up.
+                c += paint * (glow * 0.55 + glow * glow * 2.6);
+                return half4(lerp(unity_FogColor.rgb, c, ClearAt(i.flat, i.world)), 1);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode" = "ShadowCaster" }
+            ZWrite On
+            ZTest LEqual
+            ColorMask 0
+            HLSLPROGRAM
+            #pragma target 3.0
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_instancing
+            #include "StormShadow.hlsl"
+            ENDHLSL
         }
     }
 }

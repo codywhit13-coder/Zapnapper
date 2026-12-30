@@ -6,7 +6,7 @@ namespace Runner.Game
 {
     /// <summary>
     /// Builds one coloured mesh out of simple solids. Every model in the game is
-    /// made with this, so there are no model files at all.
+    /// made with this, apart from the thief and the cloud (see Art/make_models.py).
     /// </summary>
     public sealed class Sculpt
     {
@@ -17,6 +17,14 @@ namespace Runner.Game
 
         private Matrix4x4 _place = Matrix4x4.identity;
         private Color _color = Color.white;
+        private readonly List<Vector3> _uvs = new List<Vector3>();
+        private Of _stuff;
+
+        /// <summary>What a surface is made of. The numbers match "Stuff" in Painted.shader.</summary>
+        public enum Of { Plain, Stone, Boards, Slates, Plaster, Rock, Canvas }
+
+        /// <summary>Material of what comes next.</summary>
+        public Sculpt Stuff(Of stuff) { _stuff = stuff; return this; }
 
         /// <summary>Colour of what comes next. Glow 1 = shines by itself.</summary>
         public Sculpt Paint(Color color, float glow = 0f)
@@ -39,22 +47,35 @@ namespace Runner.Game
         /// <summary>One flat triangle that faces away from "inside".</summary>
         private void Triangle(Vector3 a, Vector3 b, Vector3 c, Vector3 inside)
         {
+            Vector3 face = Vector3.Cross(b - a, c - a).normalized;
+            Vector3 ua = Lie(a, face), ub = Lie(b, face), uc = Lie(c, face);
             a = _place.MultiplyPoint3x4(a);
             b = _place.MultiplyPoint3x4(b);
             c = _place.MultiplyPoint3x4(c);
             inside = _place.MultiplyPoint3x4(inside);
             Vector3 n = Vector3.Cross(b - a, c - a);
             if (n.sqrMagnitude < 1e-12f) return;
-            if (Vector3.Dot(n, (a + b + c) / 3f - inside) < 0f) { Vector3 t = b; b = c; c = t; n = -n; }
+            if (Vector3.Dot(n, (a + b + c) / 3f - inside) < 0f) { Vector3 t = b; b = c; c = t; t = ub; ub = uc; uc = t; n = -n; }
             n.Normalize();
             int first = _points.Count;
             _points.Add(a); _points.Add(b); _points.Add(c);
+            _uvs.Add(ua); _uvs.Add(ub); _uvs.Add(uc);
             for (int i = 0; i < 3; i++)
             {
                 _normals.Add(n);
                 _colors.Add(_color);
                 _triangles.Add(first + i);
             }
+        }
+
+        /// <summary>Where a point lies on its own surface, in metres across and up.</summary>
+        private Vector3 Lie(Vector3 p, Vector3 face)
+        {
+            if (_stuff == Of.Plain) return Vector3.zero;
+            float x = Mathf.Abs(face.x), y = Mathf.Abs(face.y), z = Mathf.Abs(face.z), kind = (float)_stuff;
+            if (y > 0.85f) return new Vector3(p.x, p.z, kind);
+            float up = p.y / Mathf.Sqrt(Mathf.Max(0.05f, 1f - y * y));
+            return new Vector3(x > z ? p.z : p.x, up, kind);
         }
 
         private void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 inside)
@@ -136,6 +157,14 @@ namespace Runner.Game
             else Loft(new[] { Rect(w - soft, d - soft, soft / 2f), Rect(w, d, soft), Rect(w, d, soft), Rect(w - soft, d - soft, soft / 2f) },
                 new[] { -h, -h + soft, h - soft, h });
             _place = was;
+            return this;
+        }
+
+        /// <summary>A single flat rectangle facing -z: a sixth of the work of a box, for detail lying on a wall.</summary>
+        public Sculpt Panel(float x, float y, float z, float width, float height)
+        {
+            float w = width / 2f, h = height / 2f;
+            Quad(new Vector3(x - w, y - h, z), new Vector3(x + w, y - h, z), new Vector3(x + w, y + h, z), new Vector3(x - w, y + h, z), new Vector3(x, y, z + 1f));
             return this;
         }
 
@@ -293,12 +322,13 @@ namespace Runner.Game
             var points = new List<Vector3>();
             var normals = new List<Vector3>();
             var colors = new List<Color32>();
-            var seen = new Dictionary<ValueTuple<Vector3Int, Vector3Int, Color32>, int>();
+            var uvs = new List<Vector3>();
+            var seen = new Dictionary<ValueTuple<Vector3Int, Vector3Int, Color32, Vector3Int>, int>();
             for (int i = 0; i < _triangles.Count; i++)
             {
                 int from = _triangles[i];
                 Color32 c = _colors[from];
-                var key = new ValueTuple<Vector3Int, Vector3Int, Color32>(Key(_points[from]), Key(_normals[from] * 0.05f), c);
+                var key = new ValueTuple<Vector3Int, Vector3Int, Color32, Vector3Int>(Key(_points[from]), Key(_normals[from] * 0.05f), c, Key(_uvs[from]));
                 int at;
                 if (!seen.TryGetValue(key, out at))
                 {
@@ -307,6 +337,7 @@ namespace Runner.Game
                     points.Add(_points[from]);
                     normals.Add(_normals[from]);
                     colors.Add(c);
+                    uvs.Add(_uvs[from]);
                 }
                 _triangles[i] = at;
             }
@@ -314,6 +345,7 @@ namespace Runner.Game
             mesh.SetVertices(points);
             mesh.SetNormals(normals);
             mesh.SetColors(colors);
+            mesh.SetUVs(0, uvs);
             mesh.SetTriangles(_triangles, 0);
             mesh.RecalculateBounds();
             return mesh;
