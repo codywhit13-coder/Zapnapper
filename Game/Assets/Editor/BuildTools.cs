@@ -36,8 +36,8 @@ public static class BuildTools
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.iOS, settings.BundleId);
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone, settings.BundleId);
 
-        // Stand-in icon, because Apple refuses uploads without one. Unity makes every size from it.
-        var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Icon/PlaceholderIcon.png");
+        // Drawn by Art/make_icon.py. Unity makes every size from it.
+        var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Icon/AppIcon.png");
         PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
 
         // iPhone only, upright only. An iPad runs it as an iPhone app.
