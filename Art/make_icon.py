@@ -1,7 +1,7 @@
 """Draws the app icon: the storm cloud, computed as real vapour, and lightning breaking out of it.
 
-  storm  violet (this is the one in the game: Game/Assets/Icon/AppIcon.png)
-  night  the same in blue        warm  violet, with golden lightning
+  night  blue (this is the one in the game: Game/Assets/Icon/AppIcon.png)
+  storm  the same in violet        warm  violet, with golden lightning
 Everything is original. Run: python Art/make_icon.py [draft] [bake] [quick] [names] [out=folder]     (needs numpy, scipy, numba, PIL)
 """
 import os, sys, time
