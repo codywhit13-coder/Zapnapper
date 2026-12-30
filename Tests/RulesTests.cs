@@ -31,6 +31,7 @@ public static class RulesTests
         Test("Lane change, jump and slide take the times you asked for", MoveTimes);
         Test("An early jump swipe still counts, a very early one does not", EarlyJump);
         Test("An early slide swipe still counts", EarlySlide);
+        Test("A jump cannot be steered; a swipe just before landing counts on landing; a glide still steers", NoSteeringInJumps);
         Test("Late jump off an edge works for 0.1 s and no longer", LateJump);
         Test("Turn swipe: early, on time and late all count; none = fall", Turns);
         Test("Head-on hit ends the run", HeadOn);
@@ -179,6 +180,42 @@ public static class RulesTests
     private static void EarlySlide()
     {
         for (int early = 1; early <= 9; early++) Check(SwipeWhileInAir(Swipe.Down, early), "lost a swipe " + early + " steps early");
+    }
+
+    private static void NoSteeringInJumps()
+    {
+        for (int left = 1; left < S.JumpSteps; left++)
+        {
+            var run = new Run(1, S);
+            run.Input(Swipe.Up);
+            Coast(run, S.JumpSteps - left);
+            run.Input(Swipe.Right);
+            while (run.InAir)
+            {
+                run.Step();
+                Check(run.SideMm == 0, "moved sideways in the air, " + left + " steps before landing");
+            }
+            Coast(run, 12);
+            Check(run.TargetLane == (left <= S.EarlySwipeSteps ? 1 : 0), "swipe " + left + " steps before landing: lane " + run.TargetLane);
+        }
+
+        // A lane change begun on the ground finishes, but goes no further.
+        var hop = new Run(1, S);
+        hop.Input(Swipe.Left);
+        hop.Step();
+        hop.Input(Swipe.Up);
+        hop.Step();
+        hop.Input(Swipe.Right);
+        Coast(hop, 15);
+        Check(hop.InAir && hop.SideMm == -S.LaneWidthMm, "a lane change begun on the ground did not finish: " + hop.SideMm);
+
+        Settings quick = QuickCharge();
+        var glide = new Run(3, quick);
+        PlayUntil(glide, new Pilot(glide, quick, 0, 0), delegate { return glide.Gliding; });
+        int lane = glide.TargetLane;
+        glide.Input(lane == 1 ? Swipe.Left : Swipe.Right);
+        glide.Step();
+        Check(glide.TargetLane != lane, "a glide must still steer");
     }
 
     private static void LateJump()

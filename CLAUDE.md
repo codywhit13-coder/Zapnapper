@@ -4,7 +4,7 @@ iPhone endless runner, Unity 6000.3, portrait, 60 FPS on Metal (iOS 17 and later
 
 ## Gameplay stays as it is
 - Preserve existing gameplay mechanics. Do not change `Game/Assets/Rules`, `Resources/Settings.txt`, movement, input, collisions or the game loop for a visual change. Touch them only where needed to attach an effect.
-- The rules are plain C# with no Unity, so a server can replay a run. After any change the rules tests must still pass with cross-check code `e69a4ca0e92042d0` (rules version 3).
+- The rules are plain C# with no Unity, so a server can replay a run. After any change the rules tests must still pass with cross-check code `2381aa55b7221e61` (rules version 4).
 - Visual systems only read the rules. Keep them decoupled: react to `StepEvents`, or live in their own modular child component.
 - Curves, shakes and effects move only what is drawn, never what the rules use.
 

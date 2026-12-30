@@ -13,7 +13,7 @@ namespace Runner.Rules
         public const int StepsPerSecond = 60;
 
         /// <summary>Raise this whenever rule code changes in a way that alters scores.</summary>
-        public const int RulesVersion = 3;
+        public const int RulesVersion = 4;
 
         public readonly string GameName;
         public readonly string BundleId;

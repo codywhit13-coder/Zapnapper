@@ -98,9 +98,10 @@ namespace Runner.Rules
             }
         }
 
-        /// <summary>One swipe towards a lane, once the last lane change has finished.</summary>
+        /// <summary>One swipe towards a lane, once the last lane change has finished. A jump cannot be steered.</summary>
         private void SteerTo(int slot)
         {
+            if (_run.InAir && !_run.Gliding) return;
             int from = _run.TargetLane + 1;
             if (slot != from && _run.SideMm == _run.TargetLane * _s.LaneWidthMm)
                 _run.Input(slot < from ? Swipe.Left : Swipe.Right);

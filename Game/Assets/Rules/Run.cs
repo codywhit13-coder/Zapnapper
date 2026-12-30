@@ -60,6 +60,8 @@ namespace Runner.Rules
         private int _jumpMemory;
         private int _slideMemory;
         private int _turnMemory;
+        private int _laneMemory;        // a sideways swipe made just before landing
+        private int _laneMemoryWay;
         private int _stepsPastEdge;
         private int _forgivenGap = -1;
         private int _rowCursor;         // first row not yet fully behind us
@@ -161,6 +163,7 @@ namespace Runner.Rules
             if (_jumpMemory > 0) _jumpMemory--;
             if (_slideMemory > 0) _slideMemory--;
             if (_turnMemory > 0) _turnMemory--;
+            if (_laneMemory > 0) _laneMemory--;
         }
 
         // ---------------------------------------------------------- swipes
@@ -203,6 +206,19 @@ namespace Runner.Rules
             // Too early for the corner: move a lane as usual, but remember it as a turn too.
             if (matches) _turnMemory = _s.EarlySwipeSteps;
 
+            // No steering in a jump. A swipe just before landing counts on landing.
+            if (InAir && !Gliding)
+            {
+                _laneMemory = _s.EarlySwipeSteps;
+                _laneMemoryWay = direction;
+                return;
+            }
+            ChangeLane(direction);
+        }
+
+        private void ChangeLane(int direction)
+        {
+            _laneMemory = 0;
             int lane = TargetLane + direction;
             if (lane < -1 || lane > 1)
             {
@@ -252,6 +268,7 @@ namespace Runner.Rules
         private void AcceptTurn()
         {
             _turnMemory = 0;
+            _laneMemory = 0;
             TurnReady = true;
             Events |= StepEvents.TurnAccepted;
         }
@@ -259,6 +276,7 @@ namespace Runner.Rules
         private void UseRememberedSwipes()
         {
             if (End != RunEnd.None || InAir) return;
+            if (_laneMemory > 0) ChangeLane(_laneMemoryWay);
             if (_jumpMemory > 0) StartJump();
             else if (_slideMemory > 0) StartSlide();
         }
@@ -507,6 +525,7 @@ namespace Runner.Rules
         {
             Events |= StepEvents.Stumbled;
             TargetLane = laneAfter;
+            _laneMemory = 0;
             _hitRow = row.Index;
             _hitSlot = slot;
             if (Charge > _s.FullCharge)
@@ -534,7 +553,7 @@ namespace Runner.Rules
                     StepNumber, _pos, _side, TargetLane, _jumpTick, _slideTick, _jumpMemory, _slideMemory,
                     _turnMemory, _stepsPastEdge, _rowCursor, _forgivenGap, _hitRow, _hitSlot, StumbleStepsLeft, TurnReady ? 1 : 0, (int)End,
                     Charge, BonusMetres, _glideTick, _glides, _turnedForPlayer ? 1 : 0,
-                    _perfectCorner, _slideBegan
+                    _perfectCorner, _slideBegan, _laneMemory, _laneMemoryWay
                 };
                 for (int i = 0; i < parts.Length; i++) h = (h ^ (ulong)parts[i]) * 1099511628211UL;
                 return h;
