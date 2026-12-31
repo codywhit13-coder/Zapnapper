@@ -109,7 +109,7 @@ namespace Runner.Game
         }
 
         /// <summary>Where the bolt goes in.</summary>
-        public Vector3 Mouth { get { return _cloud.localPosition + _cloud.localRotation * new Vector3(0.04f, -0.72f, -0.9f) * _size; } }
+        public Vector3 Mouth { get { return _cloud.localPosition + _cloud.localRotation * new Vector3(0f, -1.15f, -0.9f) * _size; } }
 
         public Vector3 Centre { get { return _cloud.localPosition; } }
         /// <summary>1 when it is ahead of the runner, attacking.</summary>

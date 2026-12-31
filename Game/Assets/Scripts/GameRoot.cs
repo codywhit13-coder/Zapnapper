@@ -41,6 +41,13 @@ namespace Runner.Game
         private bool _beaten, _passedBest, _resting;
         private string _endWords;       // waiting to be shown, or null
         private Bests _bests;
+        private Shapes _shapes;
+        private Goals _goals;
+        private Lesson _lesson;         // the lesson this run began with, or null
+        private bool _lessonDone;
+        private int _reachedBefore;     // goals reached before this run
+        private float _backIn;          // seconds of countdown left before a paused run goes on
+        private const float CountEach = 0.45f;
         private long _week = Practice;  // the week whose course this run is on
         private const long Practice = long.MinValue;
         private Func<long> _clock = () => (DateTime.UtcNow.Ticks - UnixTicks) / TimeSpan.TicksPerMillisecond;
@@ -67,7 +74,10 @@ namespace Runner.Game
 
             _settings = new Settings(Resources.Load<TextAsset>("Settings").text);
             _swipes = new SwipeReader();
-            _bests = new Bests(_settings, Array.IndexOf(Environment.GetCommandLineArgs(), "-check") < 0);
+            bool remember = Array.IndexOf(Environment.GetCommandLineArgs(), "-check") < 0;
+            _bests = new Bests(_settings, remember);
+            _goals = new Goals(remember);
+            if (!remember) Looks.Forget();
 
             foreach (Camera other in Camera.allCameras) other.gameObject.SetActive(false);
             var cameraObject = new GameObject("Camera");
@@ -81,7 +91,7 @@ namespace Runner.Game
             view.GetUniversalAdditionalCameraData().renderPostProcessing = true;
             DebugManager.instance.enableRuntimeUI = false;
 
-            var shapes = new Shapes(transform);
+            var shapes = _shapes = new Shapes(transform);
             _effects = new Effects(transform, view);
             _sky = new SkyView(view);
             _rain = new RainView(_effects);
@@ -94,6 +104,11 @@ namespace Runner.Game
             _hud = new Hud(transform);
             _hud.Changed = _sounds.Click;
             _hud.Switched = Switch;
+            _hud.Paused = Pause;
+            _hud.GoneHome = GoHome;
+            _hud.Skipped = SkipLesson;
+            _hud.Lessoned = () => { _sounds.Play("start"); StartLesson(_state == State.Title); };
+            _hud.Dressed = kind => { _runnerView.Wear(); _runnerView.ShowWing = kind == Looks.Wing; };
 
             ShowTitle();
 
@@ -119,9 +134,12 @@ namespace Runner.Game
             return (ulong)DateTime.UtcNow.Ticks;
         }
 
-        private void Prepare(ulong seed, bool title = false)
+        private void Prepare(ulong seed, bool title = false, Lesson lesson = null)
         {
-            _run = new Run(seed, _settings);
+            _lesson = lesson;
+            _lessonDone = false;
+            _backIn = 0f;
+            _run = lesson != null ? lesson.Begin(seed) : new Run(seed, _settings);
             _pilot = null;
             _endWords = null;
             _effects.Clear();
@@ -148,6 +166,8 @@ namespace Runner.Game
             _week = Weekly.WeekAt(_clock());
             Prepare(Weekly.Seed(_week), true);
             _state = State.Title;
+            _goals.Renew();
+            _hud.ShowGoals(_goals);
             _hud.ShowTitle(_settings.GameName.ToUpperInvariant());
             _minuteShown = -1;
             TellWeek();
@@ -191,6 +211,63 @@ namespace Runner.Game
             _hud.Pop("Practice", 1.5f);
         }
 
+        /// <summary>The first run, which teaches one move at a time. It counts for nothing, and a weekly run follows.</summary>
+        private void StartLesson(bool fromTitle)
+        {
+            _sounds.Pause(false);
+            _week = Weekly.WeekAt(_clock());
+            Prepare(NewSeed(), fromTitle, new Lesson(_settings));
+            StartRunning();
+        }
+
+        private void SkipLesson()
+        {
+            Choices.Learned = true;
+            _sounds.Click();
+            StartWeekly(false);
+        }
+
+        private struct Advice { public string Words, Why; public Vector2 Way; }
+
+        // In the order of Lesson.Step.
+        private static readonly Advice[] Lines =
+        {
+            new Advice { Words = "Swipe right", Why = "Red blocks the way. Go around.", Way = Vector2.right },
+            new Advice { Words = "Swipe left", Why = "And back again.", Way = Vector2.left },
+            new Advice { Words = "Swipe up", Why = "Low and yellow: jump over it.", Way = Vector2.up },
+            new Advice { Words = "Swipe down", Why = "High and blue: slide under it.", Way = Vector2.down },
+            new Advice { Words = "Swipe up", Why = "Jump over gaps too.", Way = Vector2.up },
+            new Advice { Words = "Swipe right", Why = "Arrows mean a turn. Go with them.", Way = Vector2.right },
+            new Advice { Words = "Swipe left", Why = "Lightning strikes the rings. Get out!", Way = Vector2.left },
+            new Advice { Words = "Swipe up", Why = "Sparks filled your bolt. Take off!", Way = Vector2.up }
+        };
+
+        /// <summary>Shows the lesson's advice, and slows time down while a swipe is waited for. Returns the pace, 0 to 1.</summary>
+        private float Teach()
+        {
+            for (int i = 0; i < _swipes.Swipes.Count && !_lesson.Over; i++)
+                if (_lesson.Offer(_swipes.Swipes[i], _run)) _sounds.Click();
+            if (_lesson.Over)
+            {
+                if (_run.Gliding && _run.GlideTick > 12 && _run.GlideTick < _settings.GlideSteps - 60)
+                    _hud.Hint("Steer!", "Swipe left and right to fly through the rings.", Vector2.zero);
+                else _hud.Hint(null, null, Vector2.zero);
+                if (_run.Glide != null && !_run.Gliding && !_lessonDone)
+                {
+                    _lessonDone = Choices.Learned = true;
+                    _hud.ShowRun();
+                    _hud.Pop("You've got it. Run!", 2.4f);
+                    _sounds.Play("perfect");
+                }
+                return 1f;
+            }
+            if (!_lesson.Advising(_run) || _lesson.Swiped) { _hud.Hint(null, null, Vector2.zero); return 1f; }
+            Advice advice = Lines[(int)_lesson.Next.Step];
+            _hud.Hint(advice.Words, advice.Why, advice.Way);
+            float left = (_lesson.Next.AtMm - _run.PositionMm) / 1000f;
+            return Mathf.Clamp(left / 9f, 0.12f, 1f);
+        }
+
         /// <summary>The button that starts the other kind of run.</summary>
         private void Switch()
         {
@@ -201,19 +278,46 @@ namespace Runner.Game
 
         private void StartRunning()
         {
-            _hud.ShowRun();
+            _hud.ShowRun(_lesson != null);
             _courseView.Posing = false;
-            _toBeat = Practising ? _bests.Practice : _bests.Week(_week);
+            _goals.Renew();
+            _reachedBefore = _goals.Reached;
+            _toBeat = _lesson != null ? 0 : Practising ? _bests.Practice : _bests.Week(_week);
             _beaten = _passedBest = _resting = false;
             _place = 0;
-            _courseView.MarkBest(Practising ? 0 : _bests.WeekPlace(_week));
+            _courseView.MarkBest(Practising || _lesson != null ? 0 : _bests.WeekPlace(_week));
             _hud.Charge(0f);
             _state = State.Running;
         }
 
+        private void Pause()
+        {
+            if (_state != State.Running && !(_state == State.Paused && _backIn > 0f)) return;
+            _state = State.Paused;
+            _backIn = 0f;
+            if (Counting) _goals.Keep();
+            _hud.ShowGoals(_goals);
+            _hud.ShowPause();
+            _sounds.Pause(true);
+        }
+
+        /// <summary>From the end of a run, or giving up a paused one. What was reached still counts.</summary>
+        private void GoHome()
+        {
+            if (_state == State.Paused && Counting) SaveBest();
+            _sounds.Pause(false);
+            ShowTitle();
+        }
+
+        /// <summary>Lessons and simulated players win nothing.</summary>
+        private bool Counting { get { return _pilot == null && _lesson == null; } }
+
+        private bool SaveBest() { return Practising ? _bests.TryPractice(_run.Score) : _bests.TryWeek(_week, _run.Score, _run.Metres); }
+
         private void Resume()
         {
-            _hud.ShowRun();
+            _backIn = 0f;
+            _hud.ShowRun(_lesson != null && !_lessonDone);
             _sounds.Pause(false);
             _state = State.Running;
         }
@@ -276,12 +380,21 @@ namespace Runner.Game
                 case State.Title:
                     _runnerView.DrawTitle(dt);
                     TellWeek();
-                    if (Tapped()) { _sounds.Play("start"); StartWeekly(true); }
+                    if (Tapped()) { _sounds.Play("start"); if (Choices.Learned) StartWeekly(true); else StartLesson(true); }
                     break;
                 case State.Paused:
-                    if (Tapped()) Resume();
+                    if (_backIn > 0f)
+                    {
+                        // 3, 2, 1, so nobody is thrown straight into an obstacle.
+                        if (_swipes.Tapped && _hud.Tap(_swipes.TapAt)) break;
+                        _backIn -= Mathf.Min(dt, 0.1f);
+                        if (_backIn <= 0f) Resume();
+                        else _hud.Countdown(Mathf.CeilToInt(_backIn / CountEach));
+                    }
+                    else if (Tapped()) { _sounds.Click(); _backIn = 3f * CountEach; _hud.Countdown(3); }
                     break;
                 case State.Running:
+                    if (_swipes.Tapped && _hud.Tap(_swipes.TapAt)) break;
                     AdvanceRun(dt);
                     break;
                 case State.Ended:
@@ -321,18 +434,22 @@ namespace Runner.Game
 
         private void AdvanceRun(float dt)
         {
-            for (int i = 0; i < _swipes.Swipes.Count; i++) _run.Input(_swipes.Swipes[i]);
+            bool taught = _lesson != null && !_lesson.Over;
+            if (_lesson != null) dt *= Teach();
+            if (!taught) for (int i = 0; i < _swipes.Swipes.Count; i++) _run.Input(_swipes.Swipes[i]);
 
             // After a hiccup, slow down briefly instead of leaping ahead.
             _unspent += Mathf.Min(dt, 0.1f);
             while (_unspent >= StepTime && _run.End == RunEnd.None)
             {
+                if (_lesson != null && !_lesson.MayStep(_run)) { _unspent = 0f; dt = 0.0001f; break; }
                 _unspent -= StepTime;
                 if (_pilot != null) _pilot.Think();
                 _run.Step();
                 _runnerView.Stepped(_run);
                 React(_run.Events);
                 _sounds.React(_run.Events);
+                if (Counting) WatchGoals();
             }
 
             _courseView.Show(_run.PositionMm / 1000.0);
@@ -350,6 +467,16 @@ namespace Runner.Game
             _hud.Danger(_run.StumbleStepsLeft / (float)_settings.StumbleSteps);
 
             if (_run.End != RunEnd.None) FinishRun();
+        }
+
+        private void WatchGoals()
+        {
+            for (int reached = _goals.Watch(_run, _settings); reached >= 0; reached = _goals.Watch(_run, _settings))
+            {
+                _hud.Banner("Goal! " + _goals.Words(reached));
+                _sounds.Play("best", 0.5f, 1.25f);
+                Phone.Vibrate(Tap.Success);
+            }
         }
 
         private void React(StepEvents e)
@@ -378,16 +505,21 @@ namespace Runner.Game
             _sounds.Ended(_run.End);
             _sinceEnd = 0f;
             // A run counts for the week it started in, even if it ends after the change.
-            bool record = _pilot == null && (Practising ? _bests.TryPractice(_run.Score) : _bests.TryWeek(_week, _run.Score, _run.Metres));
+            bool record = Counting && SaveBest();
+            _goals.Bank();
+            _hud.ShowGoals(_goals);
+            _hud.RunOver();
             _hud.Danger(0f);
             _hud.Charge(-1f);
             _hud.Pop("", 0f);
             _record = record;
-            _endWords = CloudName + ": " + Taunt(_run);
+            string opened = Looks.Opened(_reachedBefore, _goals.Reached);
+            _endWords = opened != null ? "New in your stash: " + opened + "!" : CloudName + ": " + Taunt(_run);
         }
 
         private string BestWords()
         {
+            if (_lesson != null) return "Now try this week's course!";
             if (Practising) return _record ? "New practice best!" : "Practice best: " + _bests.Practice + " m";
             return _record ? "New best this week!" : "Best this week: " + _bests.Week(_week) + " m";
         }
@@ -469,10 +601,7 @@ namespace Runner.Game
 
         private void OnApplicationPause(bool paused)
         {
-            if (!paused || _state != State.Running) return;
-            _state = State.Paused;
-            _hud.ShowPause();
-            _sounds.Pause(true);
+            if (paused) Pause();
         }
 
         /// <summary>Frames per second and slowest frame, refreshed once a second.</summary>

@@ -53,6 +53,8 @@ half3 StormLight(half3 albedo, half smooth, half open, half3 n, half3 v, float3 
         c += LightingPhysicallyBased(surface, bolt, n, v);
     }
     #endif
+    // Far away a wet edge is smaller than a dot on the screen, and must not flare up like a lamp.
+    c = min(c, lerp(8.0, 0.9, saturate((distance(world, _StormEye.xyz) - 12) * 0.05)));
     half rim = 1 - saturate(dot(n, v));
     half3 soft = lerp(unity_FogColor.rgb * 0.55, unity_FogColor.rgb * 1.6, n.y * 0.5 + 0.5);
     return c + EnvironmentBRDF(surface, soft, StormSky(reflect(-v, n)) * 1.6, rim * rim * rim * rim) * open;

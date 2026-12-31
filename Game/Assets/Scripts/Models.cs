@@ -16,7 +16,7 @@ namespace Runner.Game
         public readonly Mesh SailLow, SailHigh, SailPost, Cargo, CargoBalloon;
         public readonly Mesh Spark, StormSpark, BigSpark, Ring;
         public readonly Mesh[] Villages = new Mesh[3];
-        public readonly Mesh Cliff, Mill, Sails, Tree, Balloon, Kite, Islet, Lighthouse, Wreck, Spire;
+        public readonly Mesh Cliff, Mill, Sails, Tree, Balloon, Kite, Islet, Lighthouse, Wreck, Spire, Hulk, Prow, Mast;
 
 
         public Models()
@@ -54,6 +54,9 @@ namespace Runner.Game
             Lighthouse = Beacon();
             Wreck = Airship();
             Spire = Needle();
+            Hulk = Adrift();
+            Prow = BrokenNose();
+            Mast = MooringMast();
             _worn = false;
         }
 
@@ -801,6 +804,155 @@ namespace Runner.Game
             s.At(2.9f, 0.2f, 2.2f, 0f, -31f, 0f).Paint(Raw(0x6A5642)).Box(0f, 0.35f, 0f, 0.9f, 0.8f, 0.9f);
             s.At(0f, 0f, 0f).Stuff(Sculpt.Of.Plain);
             return s.Done("wreck");
+        }
+
+        /// <summary>
+        /// An airship's hull along y: cloth on rings of the given sizes. Where the cloth is torn its ribs show, and
+        /// where it is broken not even those are left.
+        /// </summary>
+        private static void Hull(Sculpt s, Matrix4x4 place, float[] size, float each, Func<int, int, bool> torn, Func<int, int, bool> broken, Color cloth, Color band)
+        {
+            const int around = 12;
+            Func<int, int, Vector3> at = (h, a) =>
+            {
+                float angle = a * Mathf.PI * 2f / around;
+                return new Vector3(Mathf.Cos(angle) * size[h], h * each, Mathf.Sin(angle) * size[h]);
+            };
+            Func<int, int, bool> open = (h, a) => h < 0 || h >= size.Length - 1 || torn(h, (a + around) % around);
+            for (int h = 0; h < size.Length; h++)
+                for (int a = 0; a < around; a++)
+                {
+                    s.Stuff(Sculpt.Of.Iron).Paint(Raw(0x4A4038));
+                    bool gone = broken(h, a);
+                    if (!gone && size[h] > 0.3f && (open(h, a) || open(h - 1, a))) Rod(s, place, at(h, a), at(h, a + 1), 0.13f);
+                    if (h == size.Length - 1) continue;
+                    if (!gone && a % 2 == 0 && (open(h, a) || open(h, a - 1))) Rod(s, place, at(h, a), at(h + 1, a), 0.11f);
+                    if (torn(h, a)) continue;
+                    s.Place = place;
+                    s.Stuff(Sculpt.Of.Canvas).Paint(a % 4 == 0 ? band : cloth);
+                    int hh = h, aa = a;
+                    // The cloth sags between the ribs, and its loose edges are ragged.
+                    bool loose = open(h + 1, a);
+                    Func<float, float, Vector3> patch = (u, v) =>
+                    {
+                        float far = loose ? v * (0.80f + 0.20f * Mathf.Sin(u * 11f + aa * 2.3f)) : v;
+                        Vector3 p = Vector3.Lerp(Vector3.Lerp(at(hh, aa), at(hh, aa + 1), u), Vector3.Lerp(at(hh + 1, aa), at(hh + 1, aa + 1), u), far);
+                        float sag = 1f - 0.035f * Mathf.Sin(u * Mathf.PI) * Mathf.Sin(v * Mathf.PI);
+                        return new Vector3(p.x * sag, p.y, p.z * sag);
+                    };
+                    float mid = (a + 0.5f) * Mathf.PI * 2f / around;
+                    Vector3 outwards = new Vector3(Mathf.Cos(mid), 0f, Mathf.Sin(mid));
+                    s.Sheet(2, 2, patch, (u, v) => outwards);
+                    if (open(h, a + 1) || open(h, a - 1) || loose || open(h - 1, a)) s.Sheet(2, 2, patch, (u, v) => -outwards);
+                }
+            s.Place = Matrix4x4.identity;
+        }
+
+        /// <summary>A great airship with nobody at the wheel, torn open but still afloat. It lies along z, nose forward.</summary>
+        private static Mesh Adrift()
+        {
+            var s = new Sculpt();
+            float[] size = { 0.55f, 1.5f, 2.35f, 2.95f, 3.2f, 3.15f, 2.8f, 2.1f, 1.1f, 0.1f };
+            const float each = 2.35f, start = -11f;
+            Matrix4x4 lie = Matrix4x4.TRS(new Vector3(0f, 0f, start), Quaternion.Euler(90f, 0f, 0f), Vector3.one);
+            Func<int, int, bool> torn = (h, a) => h >= 2 && h <= 4 && a > 4 && a < 10 - h % 2 || h == 6 && a < 3 || h == 1 && a == 11 || (h * 5 + a * 3) % 17 == 0 && h < 8;
+            Hull(s, lie, size, each, torn, (h, a) => h == 3 && a == 6 || h == 4 && a == 7, Rgb(0xA08C78), Rgb(0x96483A));
+            // Tail fins, one of them half gone.
+            s.Stuff(Sculpt.Of.Canvas).Paint(Rgb(0x96483A));
+            for (int i = 0; i < 4; i++)
+            {
+                s.Place = Matrix4x4.TRS(new Vector3(0f, 0f, start), Quaternion.Euler(0f, 0f, i * 90f + 45f) * Quaternion.Euler(0f, -90f, 0f), Vector3.one);
+                float tip = i == 1 ? 1.5f : 3.1f;
+                s.Slab(new[] { new Vector2(-0.6f, 0.4f), new Vector2(4.0f, 1.9f), new Vector2(1.7f, tip), new Vector2(-0.7f, tip * 0.95f) }, 0f, 0.10f);
+            }
+            // The cabin hangs from its last ropes, a lamp or two still lit.
+            Matrix4x4 cabin = Matrix4x4.TRS(new Vector3(0.2f, -4.3f, 1.2f), Quaternion.Euler(9f, 0f, -7f), Vector3.one);
+            s.Place = cabin;
+            s.Stuff(Sculpt.Of.Boards).Paint(Raw(0x4E3A2C)).Box(0f, 0f, 0f, 1.6f, 1.35f, 5.4f, 0.12f).Paint(Raw(0x35281F)).Box(0f, 0.76f, 0f, 1.85f, 0.14f, 5.8f);
+            s.Stuff(Sculpt.Of.Plain);
+            for (int side = -1; side <= 1; side += 2)
+                for (int i = 0; i < 4; i++)
+                {
+                    if ((i + side + 1) % 3 == 0) s.Paint(Shapes.Warm, 0.8f); else s.Paint(Raw(0x10151B));
+                    s.Box(side * 0.81f, 0.18f, -1.9f + i * 1.25f, 0.04f, 0.46f, 0.62f);
+                }
+            s.Stuff(Sculpt.Of.Plain);
+            for (int i = 0; i < 6; i++)
+            {
+                float z = -2.5f + (i / 2) * 2.5f, x = i % 2 == 0 ? -0.75f : 0.75f;
+                if (i == 4) continue;
+                s.Paint(Raw(0x3A322A));
+                Rod(s, Matrix4x4.identity, cabin.MultiplyPoint(new Vector3(x, 0.7f, z)), new Vector3(x * 1.7f, -2.5f, z + 1.2f), 0.07f);
+            }
+            // Ropes and rags trail below.
+            for (int i = 0; i < 5; i++)
+            {
+                float z = -8f + i * 3.9f, x = Mathf.Sin(i * 2.4f) * 1.4f, down = 2.2f + (i * 7 % 5) * 0.7f;
+                s.Paint(Raw(0x3A322A));
+                Rod(s, Matrix4x4.identity, new Vector3(x, -1.7f, z), new Vector3(x - 0.3f, -2.0f - down, z - 0.7f), 0.05f);
+                if (i % 2 == 1) continue;
+                s.At(x - 0.3f, -2.0f - down, z - 0.7f, 0f, 90f).Stuff(Sculpt.Of.Cloth).Paint(Rgb(0x96483A));
+                s.Slab(new[] { new Vector2(-0.35f, 0.5f), new Vector2(0.35f, 0.4f), new Vector2(0.12f, -1.1f) }, 0f, 0.04f);
+                s.Stuff(Sculpt.Of.Plain);
+            }
+            s.At(0f, 0f, 0f);
+            return s.Done("hulk");
+        }
+
+        /// <summary>The front half of an airship, driven nose up into an island. The tip is about 12 above the ground.</summary>
+        private static Mesh BrokenNose()
+        {
+            var s = new Sculpt();
+            Ground(s, 0f, 0f, 0f, 4.2f, 5.5f, 11);
+            float[] size = { 2.75f, 3.0f, 2.9f, 2.55f, 1.9f, 1.05f, 0.12f };
+            Matrix4x4 stand = Matrix4x4.TRS(new Vector3(-0.5f, -0.7f, 0f), Quaternion.Euler(9f, 0f, -14f), Vector3.one);
+            Func<int, int, bool> torn = (h, a) => (h + a * 2) % 7 < 2 && h < 5 || h < 2 && (a + h) % 5 < 2 || h == 2 && a > 6 && a < 10;
+            Hull(s, stand, size, 2.15f, torn, (h, a) => h < 5 && (h * 7 + a * 5) % 13 == 0, Rgb(0xA8967E), Rgb(0x3F6A72));
+            s.Place = stand;
+            s.Stuff(Sculpt.Of.Iron).Paint(Rgb(0x6A5A3C)).Pillar(0f, 12.6f, 0f, 0.42f, 0.16f, 0.7f, 8);
+            s.At(3.0f, 0.1f, -1.6f, 6f, 35f, 12f).Stuff(Sculpt.Of.Planks).Paint(Raw(0x6A5642)).Box(0f, 0.4f, 0f, 1.0f, 0.9f, 1.0f);
+            s.At(2.6f, 0.05f, 1.7f, 0f, -20f, 4f).Stuff(Sculpt.Of.Boards).Paint(Raw(0x4E3A2C)).Box(0f, 0.12f, 0f, 2.6f, 0.12f, 0.35f);
+            s.At(0f, 0f, 0f).Stuff(Sculpt.Of.Plain);
+            return s.Done("prow");
+        }
+
+        /// <summary>Where airships used to tie up: a leaning iron tower with a lamp on top, 13.2 above its foot.</summary>
+        private static Mesh MooringMast()
+        {
+            var s = new Sculpt();
+            Ground(s, 0f, 0f, 0f, 2.6f, 4.6f, 13);
+            Matrix4x4 lean = Matrix4x4.Rotate(Quaternion.Euler(0f, 0f, 3.5f));
+            const int floors = 6;
+            const float each = 2f;
+            Func<int, int, Vector3> at = (f, c) =>
+            {
+                float half = Mathf.Lerp(1.35f, 0.38f, f / (float)floors), a = c * Mathf.PI / 2f + Mathf.PI / 4f;
+                return new Vector3(Mathf.Cos(a) * half * 1.3f, f * each, Mathf.Sin(a) * half * 1.3f);
+            };
+            s.Stuff(Sculpt.Of.Iron);
+            for (int f = 0; f < floors; f++)
+                for (int c = 0; c < 4; c++)
+                {
+                    s.Paint(Rgb(f % 2 == 0 ? 0x7C4034 : 0x8C8474));
+                    Rod(s, lean, at(f, c), at(f + 1, c), 0.16f);
+                    if ((f * 3 + c) % 7 != 2) Rod(s, lean, at(f, c), at(f + 1, c + 1), 0.08f);
+                    if ((f * 5 + c) % 9 != 4) Rod(s, lean, at(f + 1, c), at(f + 1, c + 1), 0.09f);
+                }
+            s.Place = lean;
+            s.Stuff(Sculpt.Of.Boards).Paint(Raw(0x4E3A2C)).Box(0f, floors * each + 0.05f, 0f, 1.9f, 0.14f, 1.9f);
+            s.Stuff(Sculpt.Of.Iron).Paint(Rgb(0x3A3F46)).Pillar(0f, 12.1f, 0f, 0.30f, 0.22f, 0.5f, 8);
+            s.Stuff(Sculpt.Of.Plain).Paint(Shapes.Warm, 1f).Ball(0f, 12.95f, 0f, 0.36f, 0.42f, 0.36f, 8);
+            // The arm that held the nose of a ship, with a rope and a torn pennant left on it.
+            s.Paint(Rgb(0x3A3F46));
+            Rod(s, lean, new Vector3(0f, 11.2f, 0f), new Vector3(3.0f, 11.9f, 0f), 0.14f);
+            Rod(s, lean, new Vector3(0f, 9.6f, 0f), new Vector3(1.9f, 11.6f, 0f), 0.09f);
+            s.Paint(Raw(0x3A322A));
+            Rod(s, lean, new Vector3(2.9f, 11.8f, 0f), new Vector3(2.7f, 7.6f, 0.2f), 0.05f);
+            s.Place = lean;
+            s.Stuff(Sculpt.Of.Cloth).Paint(Rgb(0x96483A));
+            s.Slab(new[] { new Vector2(1.0f, 11.35f), new Vector2(2.2f, 11.6f), new Vector2(1.9f, 9.9f), new Vector2(1.45f, 8.8f) }, 0.02f, 0.05f);
+            s.At(0f, 0f, 0f).Stuff(Sculpt.Of.Plain);
+            return s.Done("mast");
         }
 
         private static void Rod(Sculpt s, Matrix4x4 place, Vector3 from, Vector3 to, float thick)

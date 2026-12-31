@@ -13,7 +13,7 @@ namespace Runner.Game
         private static readonly Color Lilac = new Color(0.70f, 0.80f, 0.90f);
 
         private readonly Font _font;
-        private readonly Sprite _round, _boltIcon, _cloudIcon;
+        private readonly Sprite _round, _boltIcon, _cloudIcon, _arrowIcon, _tickIcon;
         private readonly RectTransform _safe;
         private readonly Text _score, _pop, _readout;
         private readonly RectTransform _titleCard, _endCard, _pauseCard, _settingsCard;
@@ -26,6 +26,14 @@ namespace Runner.Game
         private readonly Image _chargeColor;
         private readonly RectTransform _titleSettings, _endSettings, _pauseSettings, _titleSwitch, _endSwitch;
         private readonly List<Row> _rows = new List<Row>();
+        private readonly RectTransform _titleStash, _endHome, _pauseHome, _lessonButton, _stashCard, _pauseButton, _skipButton, _hint, _arrow, _banner;
+        private readonly Text _hintWords, _hintWhy, _bannerWords, _count, _stashSay, _stashCount;
+        private readonly GoalRow[] _titleGoals, _endGoals, _pauseGoals;
+        private readonly Swatch[,] _swatches = new Swatch[Looks.Kinds, Looks.Each];
+        private Vector2 _arrowWay;
+        private float _bannerLeft;
+        private bool _hinting, _lesson;
+        private int _reached;
         private Rect _lastSafeArea;
         private int _shownScore = -1;
         private RectTransform _card;     // the card on show, or null while running
@@ -37,6 +45,27 @@ namespace Runner.Game
 
         /// <summary>Called when the player taps the button for the other kind of run.</summary>
         public Action Switched;
+
+        /// <summary>Called for the pause button, for Home, for skipping the lesson and for playing it again.</summary>
+        public Action Paused, GoneHome, Skipped, Lessoned;
+
+        /// <summary>Called when a new look is chosen, or the stash is opened or closed. The number is the kind of look in hand, or -1.</summary>
+        public Action<int> Dressed;
+
+        /// <summary>One goal: words, how far along it is, and a bar behind them.</summary>
+        private struct GoalRow
+        {
+            public Text Words, Tally;
+            public RectTransform Fill;
+            public Image Tick;
+        }
+
+        private struct Swatch
+        {
+            public RectTransform Area;
+            public Image Ring, Main, Second;
+            public Text Lock;
+        }
 
         private struct Row
         {
@@ -84,6 +113,9 @@ namespace Runner.Game
             _cloudIcon = Drawn(64, 0, p => (p - new Vector2(0f, 0.12f)).magnitude < 0.52f || (p - new Vector2(-0.52f, -0.16f)).magnitude < 0.38f
                 || (p - new Vector2(0.52f, -0.14f)).magnitude < 0.4f || (Mathf.Abs(p.x) < 0.55f && p.y < 0f && p.y > -0.53f));
 
+            _arrowIcon = Drawn(128, 0, p => Inside(p, 0f, 0.92f, 0.72f, 0.12f, -0.72f, 0.12f) || Mathf.Abs(p.x) < 0.27f && p.y < 0.14f && p.y > -0.85f);
+            _tickIcon = Drawn(64, 0, p => Inside(p, -0.85f, 0.05f, -0.60f, 0.30f, -0.12f, -0.18f, -0.22f, -0.62f) || Inside(p, -0.38f, -0.44f, 0.62f, 0.72f, 0.88f, 0.48f, -0.16f, -0.68f));
+
             _safe = Rect(go.transform, "Safe area", Vector2.zero, Vector2.one);
             _score = Label(_safe, 118, 0f, 0.885f, 1f, 1f);
             Tone(_score, Color.white, Steel);
@@ -119,15 +151,14 @@ namespace Runner.Game
             Tone(course, Color.white, Steel);
             _week = Label(_titleCard, 43, 0.06f, 0.25f, 0.94f, 0.286f);
             _week.color = Gold;
-            Text help = Label(_titleCard, 43, 0.06f, 0.116f, 0.94f, 0.248f);
-            help.text = "Swipe left or right to dodge and turn.\nSwipe up to jump, down to slide.\nFull bolt: jump to glide, or wait for more!";
-            help.lineSpacing = 1.12f;
+            _titleGoals = GoalRows(_titleCard, 0.075f, 0.925f, 0.206f, 0.0415f);
             _titleTap = Label(_titleCard, 74, 0f, 0.336f, 1f, 0.4f);
             _titleTap.text = "Tap to run";
             Tone(_titleTap, Color.white, Steel);
             Text words;
-            _titleSwitch = Button(_titleCard, "Practice", 0.05f, 0.04f, 0.49f, 0.098f, out words);
-            _titleSettings = Button(_titleCard, "Settings", 0.51f, 0.04f, 0.95f, 0.098f, out words);
+            _titleSwitch = Button(_titleCard, "Practice", 0.05f, 0.04f, 0.34f, 0.098f, out words);
+            _titleStash = Button(_titleCard, "Stash", 0.355f, 0.04f, 0.645f, 0.098f, out words);
+            _titleSettings = Button(_titleCard, "Settings", 0.66f, 0.04f, 0.95f, 0.098f, out words);
 
             _endCard = Rect(_safe, "End", Vector2.zero, Vector2.one);
             Panel(_endCard, 0.05f, 0.045f, 0.95f, 0.475f, Card);
@@ -146,16 +177,21 @@ namespace Runner.Game
             _endTap = Label(_endCard, 64, 0.08f, 0.115f, 0.92f, 0.182f);
             _endTap.text = "Tap to run again";
             Tone(_endTap, Color.white, Steel);
-            _endSwitch = Button(_endCard, "Practice", 0.09f, 0.058f, 0.49f, 0.108f, out _endSwitchWords);
-            _endSettings = Button(_endCard, "Settings", 0.51f, 0.058f, 0.91f, 0.108f, out words);
+            _endSwitch = Button(_endCard, "Practice", 0.08f, 0.058f, 0.385f, 0.108f, out _endSwitchWords);
+            _endHome = Button(_endCard, "Home", 0.40f, 0.058f, 0.63f, 0.108f, out words);
+            _endSettings = Button(_endCard, "Settings", 0.645f, 0.058f, 0.92f, 0.108f, out words);
+            Panel(_endCard, 0.05f, 0.862f, 0.95f, 0.998f, Card);
+            _endGoals = GoalRows(_endCard, 0.075f, 0.925f, 0.952f, 0.0415f);
 
             _pauseCard = Rect(_safe, "Pause", Vector2.zero, Vector2.one);
-            Panel(_pauseCard, 0.1f, 0.42f, 0.9f, 0.68f, Card);
+            Panel(_pauseCard, 0.06f, 0.33f, 0.94f, 0.68f, Card);
             Text paused = Label(_pauseCard, 112, 0.1f, 0.58f, 0.9f, 0.67f);
             paused.text = "Paused";
             Tone(paused, Color.white, Steel);
-            Label(_pauseCard, 56, 0.1f, 0.51f, 0.9f, 0.58f).text = "Tap to carry on";
-            _pauseSettings = Button(_pauseCard, "Settings", 0.3f, 0.44f, 0.7f, 0.495f, out words);
+            Label(_pauseCard, 56, 0.1f, 0.535f, 0.9f, 0.585f).text = "Tap to carry on";
+            _pauseGoals = GoalRows(_pauseCard, 0.09f, 0.91f, 0.488f, 0.0415f);
+            _pauseHome = Button(_pauseCard, "Home", 0.09f, 0.342f, 0.49f, 0.394f, out words);
+            _pauseSettings = Button(_pauseCard, "Settings", 0.51f, 0.342f, 0.91f, 0.394f, out words);
 
             _settingsCard = Rect(_safe, "Settings", Vector2.zero, Vector2.one);
             Panel(_settingsCard, 0.05f, 0.24f, 0.95f, 0.76f, new Color(0.045f, 0.06f, 0.09f, 0.97f));
@@ -166,7 +202,64 @@ namespace Runner.Game
             Choice("Sounds", 0.535f, () => Choices.Sound, v => Choices.Sound = v);
             Choice("Vibration", 0.465f, () => Choices.Vibration, v => Choices.Vibration = v);
             Choice("Reduced motion", 0.395f, () => Choices.Calm, v => Choices.Calm = v);
-            Button(_settingsCard, "Close", 0.3f, 0.27f, 0.7f, 0.335f, out words);
+            _lessonButton = Button(_settingsCard, "Play lesson", 0.09f, 0.27f, 0.49f, 0.335f, out words);
+            Button(_settingsCard, "Close", 0.51f, 0.27f, 0.91f, 0.335f, out words);
+
+            // The stash: three rows of looks, low enough to leave the thief in view.
+            _stashCard = Rect(_safe, "Stash", Vector2.zero, Vector2.one);
+            Panel(_stashCard, 0.05f, 0.03f, 0.95f, 0.342f, new Color(0.045f, 0.06f, 0.09f, 0.95f));
+            Text stash = Label(_stashCard, 60, 0.09f, 0.288f, 0.45f, 0.336f);
+            stash.text = "Stash";
+            stash.alignment = TextAnchor.MiddleLeft;
+            Tone(stash, Color.white, Steel);
+            _stashCount = Label(_stashCard, 42, 0.42f, 0.288f, 0.91f, 0.336f);
+            _stashCount.alignment = TextAnchor.MiddleRight;
+            _stashCount.color = Gold;
+            for (int kind = 0; kind < Looks.Kinds; kind++)
+            {
+                float bottom = 0.230f - kind * 0.056f;
+                Text title = Label(_stashCard, 44, 0.09f, bottom, 0.30f, bottom + 0.05f);
+                title.text = Looks.KindNames[kind];
+                title.alignment = TextAnchor.MiddleLeft;
+                for (int i = 0; i < Looks.Each; i++) _swatches[kind, i] = MakeSwatch(kind, i, 0.305f + i * 0.123f, bottom);
+            }
+            _stashSay = Label(_stashCard, 42, 0.08f, 0.082f, 0.92f, 0.116f);
+            _stashSay.color = Pale;
+            Button(_stashCard, "Close", 0.3f, 0.038f, 0.7f, 0.08f, out words);
+
+            // While running: pause, the lesson's advice, and word of a goal that was reached.
+            _pauseButton = Panel(_safe, 0.025f, 0.925f, 0.14f, 0.99f, new Color(0.06f, 0.09f, 0.13f, 0.55f)).rectTransform;
+            Panel(_pauseButton, 0.30f, 0.24f, 0.44f, 0.76f, Pale).pixelsPerUnitMultiplier = 5f;
+            Panel(_pauseButton, 0.56f, 0.24f, 0.70f, 0.76f, Pale).pixelsPerUnitMultiplier = 5f;
+            _skipButton = Button(_safe, "Skip", 0.80f, 0.930f, 0.97f, 0.980f, out words);
+
+            _hint = Rect(_safe, "Hint", Vector2.zero, Vector2.one);
+            Panel(_hint, 0.06f, 0.665f, 0.94f, 0.79f, Card);
+            _hintWords = Label(_hint, 90, 0.08f, 0.719f, 0.92f, 0.788f);
+            Tone(_hintWords, Color.white, Gold);
+            _hintWhy = Label(_hint, 44, 0.08f, 0.672f, 0.92f, 0.722f);
+            _hintWhy.color = Pale;
+            _arrow = Rect(_hint, "Arrow", new Vector2(0.5f, 0.23f), new Vector2(0.5f, 0.23f));
+            _arrow.sizeDelta = new Vector2(190f, 190f);
+            var arrow = _arrow.gameObject.AddComponent<Image>();
+            arrow.sprite = _arrowIcon;
+            arrow.raycastTarget = false;
+            var rim = _arrow.gameObject.AddComponent<Outline>();
+            rim.effectColor = new Color(0.02f, 0.035f, 0.06f, 0.9f);
+            rim.effectDistance = new Vector2(5f, 5f);
+
+            _banner = Rect(_safe, "Banner", new Vector2(0.09f, 0.665f), new Vector2(0.91f, 0.725f));
+            Panel(_banner, 0f, 0f, 1f, 1f, new Color(0.10f, 0.30f, 0.26f, 0.92f));
+            Image tick = Rect(_banner, "Tick", new Vector2(0.02f, 0.14f), new Vector2(0.11f, 0.86f)).gameObject.AddComponent<Image>();
+            tick.sprite = _tickIcon;
+            tick.color = Gold;
+            tick.preserveAspect = true;
+            _bannerWords = Label(_banner, 42, 0.12f, 0f, 0.98f, 1f);
+            _banner.gameObject.SetActive(false);
+
+            _count = Label(_safe, 300, 0.2f, 0.45f, 0.8f, 0.7f);
+            Tone(_count, Color.white, Steel);
+            _count.text = "";
 
             _readout = Label(_safe, 32, 0f, 0f, 1f, 0.03f);
             _readout.color = new Color(1f, 1f, 1f, 0.55f);
@@ -237,6 +330,53 @@ namespace Runner.Game
             label = Label(back.transform, 44, 0f, 0f, 1f, 1f);
             label.text = words;
             return back.rectTransform;
+        }
+
+        private GoalRow[] GoalRows(Transform parent, float left, float right, float top, float each)
+        {
+            var rows = new GoalRow[Goals.Shown];
+            for (int i = 0; i < rows.Length; i++)
+            {
+                RectTransform area = Rect(parent, "Goal", new Vector2(left, top - i * each), new Vector2(right, top - i * each + each - 0.004f));
+                Panel(area, 0f, 0f, 1f, 1f, new Color(0.11f, 0.15f, 0.21f, 0.85f)).pixelsPerUnitMultiplier = 1.6f;
+                rows[i].Fill = Filling(area, Color.white);
+                Text words = Label(area, 41, 0.035f, 0f, 0.80f, 1f), tally = Label(area, 41, 0.70f, 0f, 0.965f, 1f);
+                words.alignment = TextAnchor.MiddleLeft;
+                tally.alignment = TextAnchor.MiddleRight;
+                tally.color = Lilac;
+                Image tick = Rect(area, "Tick", new Vector2(0.90f, 0.12f), new Vector2(0.975f, 0.88f)).gameObject.AddComponent<Image>();
+                tick.sprite = _tickIcon;
+                tick.color = Gold;
+                tick.preserveAspect = true;
+                rows[i].Words = words;
+                rows[i].Tally = tally;
+                rows[i].Tick = tick;
+            }
+            return rows;
+        }
+
+        private Swatch MakeSwatch(int kind, int number, float left, float bottom)
+        {
+            var s = new Swatch();
+            Looks.Look look = Looks.Get(kind, number);
+            s.Area = Rect(_stashCard, "Swatch", new Vector2(left, bottom), new Vector2(left + 0.112f, bottom + 0.05f));
+            s.Ring = Panel(s.Area, 0f, 0f, 1f, 1f, Gold);
+            s.Main = Panel(s.Area, 0.06f, 0.08f, 0.94f, 0.92f, look.Main);
+            s.Second = Panel(s.Area, 0.54f, 0.08f, 0.94f, 0.92f, look.Second);
+            if (kind == Looks.Bolt)
+            {
+                // A little bolt on its own light.
+                s.Main.color = Color.Lerp(look.Main, Color.black, 0.35f);
+                s.Second.sprite = _boltIcon;
+                s.Second.type = Image.Type.Simple;
+                s.Second.preserveAspect = true;
+                s.Second.rectTransform.anchorMin = new Vector2(0.2f, 0.14f);
+                s.Second.rectTransform.anchorMax = new Vector2(0.8f, 0.86f);
+                s.Second.color = Color.Lerp(look.Second, Color.white, 0.55f);
+            }
+            s.Lock = Label(s.Area, 42, 0f, 0f, 1f, 1f);
+            Heavy(s.Lock, 3f);
+            return s;
         }
 
         private void Choice(string words, float bottom, Func<bool> get, Action<bool> set)
@@ -329,6 +469,12 @@ namespace Runner.Game
             _endCard.gameObject.SetActive(card == _endCard);
             _pauseCard.gameObject.SetActive(card == _pauseCard);
             _settingsCard.gameObject.SetActive(false);
+            _stashCard.gameObject.SetActive(false);
+            _pauseButton.gameObject.SetActive(card == null);
+            _skipButton.gameObject.SetActive(card == null && _lesson);
+            _hint.gameObject.SetActive(card == null && _hinting);
+            if (card != null) { _banner.gameObject.SetActive(false); _bannerLeft = 0f; }
+            _count.text = "";
             _score.enabled = card == null || card == _pauseCard;
             if (card != null) Pop("", 0f);
         }
@@ -346,7 +492,124 @@ namespace Runner.Game
             _week.text = (best > 0 ? "Best " + best + " m.  " : "") + "New course in " + left;
         }
 
-        public void ShowRun() { Show(null); }
+        public void ShowRun(bool lesson = false) { _lesson = lesson; if (!lesson) _hinting = false; Show(null); }
+
+        /// <summary>The last moments of a pause: 3, 2, 1. 0 takes the number away.</summary>
+        public void Countdown(int number)
+        {
+            if (_card == _pauseCard) Show(null);
+            string words = number > 0 ? number.ToString() : "";
+            if (_count.text != words) _count.text = words;
+        }
+
+        /// <summary>The run is over: nothing left to pause or skip.</summary>
+        public void RunOver()
+        {
+            _pauseButton.gameObject.SetActive(false);
+            _skipButton.gameObject.SetActive(false);
+            Hint(null, null, Vector2.zero);
+        }
+
+        /// <summary>The goals, wherever they are on show.</summary>
+        public void ShowGoals(Goals goals)
+        {
+            _reached = goals.Reached;
+            foreach (GoalRow[] rows in new[] { _titleGoals, _endGoals, _pauseGoals })
+                for (int i = 0; i < rows.Length; i++)
+                {
+                    bool done = goals.Done(i);
+                    rows[i].Words.text = goals.Words(i);
+                    rows[i].Words.color = done ? Gold : Color.white;
+                    rows[i].Tally.text = done ? "" : goals.Tally(i);
+                    rows[i].Tick.enabled = done;
+                    Fill(rows[i].Fill, goals.Progress(i) / (float)goals.Needed(i));
+                    rows[i].Fill.GetComponent<Image>().color = done ? new Color(0.16f, 0.46f, 0.38f, 0.9f) : new Color(0.22f, 0.40f, 0.60f, 0.75f);
+                }
+        }
+
+        /// <summary>Says for a moment that a goal has been reached.</summary>
+        public void Banner(string words)
+        {
+            _bannerWords.text = words;
+            _bannerLeft = 2.4f;
+            _banner.gameObject.SetActive(_card == null);
+        }
+
+        /// <summary>The lesson's advice, with an arrow that shows the swipe. No words = no advice.</summary>
+        public void Hint(string words, string why, Vector2 way)
+        {
+            bool show = words != null;
+            if (show && _hintWords.text != words) _hintWords.text = words;
+            if (show && _hintWhy.text != why) _hintWhy.text = why;
+            _arrowWay = way;
+            if (show) Pop("", 0f);
+            if (_hinting == show) return;
+            _hinting = show;
+            _hint.gameObject.SetActive(show && _card == null);
+            _time = 0f;
+        }
+
+        // ------------------------------------------------------------ the stash
+
+        public bool StashOpen { get { return _stashCard.gameObject.activeSelf; } }
+
+        private void OpenStash()
+        {
+            _titleCard.gameObject.SetActive(false);
+            _stashCard.gameObject.SetActive(true);
+            int left = Looks.ToGo(_reached);
+            _stashSay.text = left == 0 ? "Everything is open!" : left == 1 ? "1 more goal opens the next one" : left + " more goals open the next one";
+            FillStash();
+            if (Dressed != null) Dressed(-1);
+        }
+
+        private void FillStash()
+        {
+            _stashCount.text = _reached == 1 ? "1 goal reached" : _reached + " goals reached";
+            for (int kind = 0; kind < Looks.Kinds; kind++)
+                for (int i = 0; i < Looks.Each; i++)
+                {
+                    Looks.Look look = Looks.Get(kind, i);
+                    bool open = _reached >= look.Goals;
+                    Swatch s = _swatches[kind, i];
+                    s.Ring.enabled = Looks.Chosen(kind) == i;
+                    s.Lock.text = open ? "" : look.Goals.ToString();
+                    s.Main.color = Dimmed(s.Main.color, open);
+                    s.Second.color = Dimmed(s.Second.color, open);
+                }
+        }
+
+        private static Color Dimmed(Color c, bool open) { c.a = open ? 1f : 0.28f; return c; }
+
+        private bool TapStash(Vector2 at)
+        {
+            for (int kind = 0; kind < Looks.Kinds; kind++)
+                for (int i = 0; i < Looks.Each; i++)
+                {
+                    if (!On(_swatches[kind, i].Area, at, 6f)) continue;
+                    Looks.Look look = Looks.Get(kind, i);
+                    int left = look.Goals - _reached;
+                    if (left > 0) _stashSay.text = look.Name + ": " + left + (left == 1 ? " more goal" : " more goals");
+                    else
+                    {
+                        Looks.Choose(kind, i);
+                        _stashSay.text = look.Name;
+                        if (Dressed != null) Dressed(kind);
+                    }
+                    FillStash();
+                    if (Changed != null) Changed();
+                    return true;
+                }
+            RectTransform card = (RectTransform)_stashCard.GetChild(0);
+            // Between two swatches nothing happens; Close, or anywhere outside the card, closes it.
+            if (On(card, at, 0f) && !On((RectTransform)_stashCard.GetChild(_stashCard.childCount - 1), at)) return true;
+            _stashCard.gameObject.SetActive(false);
+            _titleCard.gameObject.SetActive(true);
+            _closedAt = Time.unscaledTime;
+            if (Dressed != null) Dressed(-1);
+            if (Changed != null) Changed();
+            return true;
+        }
 
         public void ShowPause() { Show(_pauseCard); }
 
@@ -395,15 +658,21 @@ namespace Runner.Game
             {
                 foreach (Row row in _rows)
                     if (On(row.Area, at)) { row.Set(!row.Get()); Refresh(); if (Changed != null) Changed(); return true; }
+                if (On(_lessonButton, at)) { _settingsCard.gameObject.SetActive(false); if (Lessoned != null) Lessoned(); return true; }
                 if (_card != null) _card.gameObject.SetActive(true);
                 _closedAt = Time.unscaledTime;
                 _settingsCard.gameObject.SetActive(false);      // the Close button, or anywhere else
                 if (Changed != null) Changed();
                 return true;
             }
+            if (StashOpen) return TapStash(at);
             // The second half of a double tap on Close must not start a run.
             if (Time.unscaledTime - _closedAt < 0.35f) return true;
             if (On(_titleSwitch, at) || On(_endSwitch, at)) { Switched(); return true; }
+            if (On(_pauseButton, at)) { Paused(); return true; }
+            if (On(_skipButton, at)) { Skipped(); return true; }
+            if (On(_endHome, at) || On(_pauseHome, at)) { _closedAt = Time.unscaledTime; if (Changed != null) Changed(); GoneHome(); return true; }
+            if (On(_titleStash, at)) { OpenStash(); if (Changed != null) Changed(); return true; }
             if (!On(_titleSettings, at) && !On(_endSettings, at) && !On(_pauseSettings, at)) return false;
             OpenSettings();
             if (Changed != null) Changed();
@@ -433,6 +702,28 @@ namespace Runner.Game
 #endif
 
 #if UNITY_STANDALONE || UNITY_EDITOR
+        /// <summary>For the PC check: taps the middle of a button. False if it is not on show or did nothing.</summary>
+        public bool Press(string name)
+        {
+            RectTransform button = null;
+            switch (name)
+            {
+                case "stash": button = _titleStash; break;
+                case "pause": button = _pauseButton; break;
+                case "skip": button = _skipButton; break;
+                case "lesson": button = _lessonButton; break;
+                case "settings": button = _pauseSettings; break;
+                case "home": button = _endHome.gameObject.activeInHierarchy ? _endHome : _pauseHome; break;
+                case "close": button = (RectTransform)_stashCard.GetChild(_stashCard.childCount - 1); break;
+            }
+            _closedAt = -10f;
+            return button != null && button.gameObject.activeInHierarchy && Tap(Centre(button));
+        }
+
+        public bool PressLook(int kind, int number) { return Tap(Centre(_swatches[kind, number].Area)); }
+
+        private static Vector2 Centre(RectTransform area) { return RectTransformUtility.WorldToScreenPoint(null, area.TransformPoint(area.rect.center)); }
+
         /// <summary>For the PC check: taps the middle of the Practice or Weekly course button now on show.</summary>
         public bool PressSwitch()
         {
@@ -441,14 +732,14 @@ namespace Runner.Game
         }
 #endif
 
-        private static bool On(RectTransform area, Vector2 at)
+        private static bool On(RectTransform area, Vector2 at, float spare = 24f)
         {
             if (!area.gameObject.activeInHierarchy) return false;
             // A little larger than it looks, for thumbs.
             Vector2 local;
             RectTransformUtility.ScreenPointToLocalPointInRectangle(area, at, null, out local);
             Rect r = area.rect;
-            return local.x > r.xMin - 24f && local.x < r.xMax + 24f && local.y > r.yMin - 14f && local.y < r.yMax + 6f;
+            return local.x > r.xMin - Mathf.Min(spare, 7f) && local.x < r.xMax + Mathf.Min(spare, 7f) && local.y > r.yMin - Mathf.Min(spare, 14f) && local.y < r.yMax + Mathf.Min(spare, 6f);
         }
 
         public void Score(int metres)
@@ -509,6 +800,22 @@ namespace Runner.Game
             _endTap.rectTransform.localScale = Vector3.one * beat;
             // The little bolt throbs once it is full.
             _chargeIcon.localScale = Vector3.one * (_amount >= 1f ? 1.2f + (Choices.Calm ? 0f : 0.12f * Mathf.Sin(_time * 11f)) : 1f);
+
+            if (_hinting && _hint.gameObject.activeSelf)
+            {
+                // The arrow travels the way the finger should, then starts again.
+                float t = Choices.Calm ? 0.5f : Mathf.Repeat(_time * 1.05f, 1f), ease = 1f - (1f - t) * (1f - t);
+                _arrow.anchoredPosition = _arrowWay * ((ease - 0.5f) * 260f);
+                _arrow.localRotation = Quaternion.Euler(0f, 0f, -Mathf.Atan2(_arrowWay.x, _arrowWay.y) * Mathf.Rad2Deg);
+                _arrow.GetComponent<Image>().color = new Color(1f, 0.86f, 0.46f, _arrowWay == Vector2.zero ? 0f : Choices.Calm ? 1f : Mathf.Clamp01(Mathf.Min(t * 6f, (1f - t) * 4f)));
+            }
+            if (_bannerLeft > 0f)
+            {
+                _bannerLeft -= dt;
+                float since = 2.4f - _bannerLeft, large = Choices.Calm ? 1f : 1f - 0.25f * Mathf.Exp(-since * 9f) * Mathf.Cos(since * 20f);
+                _banner.localScale = new Vector3(large, large * Mathf.Clamp01(_bannerLeft / 0.18f), 1f);
+                if (_bannerLeft <= 0f) _banner.gameObject.SetActive(false);
+            }
 
             if (_popLeft <= 0f) return;
             _popLeft -= dt;

@@ -9,6 +9,9 @@ namespace Runner.Game
         public static bool Sound { get { return Get("sound", true); } set { Set("sound", value); } }
         public static bool Vibration { get { return Get("vibration", true); } set { Set("vibration", value); } }
 
+        /// <summary>The first lesson has been played or skipped.</summary>
+        public static bool Learned { get { return Get("learned", false); } set { Set("learned", value); } }
+
         /// <summary>No shaking, swooping or flickering. Starts as the iPhone's own Reduce Motion setting.</summary>
         public static bool Calm { get { return Get("calm", Phone.PrefersLessMotion); } set { Set("calm", value); } }
 

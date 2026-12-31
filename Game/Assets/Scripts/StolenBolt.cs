@@ -57,6 +57,23 @@ namespace Runner.Game
             }
         }
 
+        /// <summary>Its colour: glow is what surrounds the white core, light is what falls on the road.</summary>
+        public void Wear(Color glow, Color light)
+        {
+            Color g = glow.linear;
+            // Every colour is about as bright as the blue it was made in.
+            g *= 0.93f / Mathf.Max(0.05f, 0.2126f * g.r + 0.7152f * g.g + 0.0722f * g.b);
+            float most = Mathf.Max(g.r, Mathf.Max(g.g, g.b));
+            if (most > 3.4f) g *= 3.4f / most;
+            _glow.SetColor("_Sheath", new Color(g.r, g.g, g.b, 1f));
+            _glow.SetColor("_Core", new Color(7f + 1.2f * g.r, 7.6f + 0.6f * g.g, 7f + 1f * g.b, 1f));
+            float shine = 0.70f / (0.2126f * light.r + 0.7152f * light.g + 0.0722f * light.b);
+            _light.color = new Color(light.r * shine, light.g * shine, light.b * shine, 1f);
+            _sparkle = new Color(0.7f + g.r * 1.1f, 1.0f + g.g * 0.9f, 1.0f + g.b, 0f);
+        }
+
+        private Color _sparkle = new Color(0.9f, 2.0f, 4.2f, 0f);
+
         private float Dice(float from, float to) { return from + (float)_dice.NextDouble() * (to - from); }
 
         private Vector3 Scatter(float by) { return new Vector3(Dice(-by, by), Dice(-by, by), Dice(-by, by)); }
@@ -124,7 +141,7 @@ namespace Runner.Game
             {
                 _spark += calm ? 0.16f : 0.05f;
                 Vector3 from = at + transform.rotation * (_rest[_dice.Next(Points)] * transform.localScale.x);
-                effects.Throw(from, Scatter(1.8f) + Vector3.up * 0.9f + forward * (speed * 0.45f), Dice(0.2f, 0.45f), 0.016f, new Color(0.9f, 2.0f, 4.2f, 0f), 7f, 0f, true);
+                effects.Throw(from, Scatter(1.8f) + Vector3.up * 0.9f + forward * (speed * 0.45f), Dice(0.2f, 0.45f), 0.016f, _sparkle, 7f, 0f, true);
             }
             _smoke -= dt;
             if (_smoke > 0f) return;

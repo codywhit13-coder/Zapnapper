@@ -10,7 +10,7 @@ namespace Runner.Game
     /// </summary>
     public sealed class SceneryView
     {
-        private enum Kind { Village, Cliff, Mill, Beacon, Trees, Rocks, Balloon, Kite, Wreck, Spire }
+        private enum Kind { Village, Cliff, Mill, Beacon, Trees, Rocks, Balloon, Kite, Wreck, Spire, Hulk, Prow, Mast }
 
         private struct Prop
         {
@@ -24,7 +24,7 @@ namespace Runner.Game
         private const double Ahead = 150, Behind = 30;
         private const double Every = 9;
         // The biggest islands are the costliest things to draw, so only so many stand at once.
-        private const int MostCliffs = 2, MostVillages = 5, MostWrecks = 5;
+        private const int MostCliffs = 2, MostVillages = 5, MostWrecks = 4, MostHulks = 3, MostProws = 3;
 
         private readonly Shapes _shapes;
         private readonly PathMap _path;
@@ -157,9 +157,11 @@ namespace Runner.Game
             if (place == 2)
             {
                 // A graveyard of airships.
-                if (pick < 0.52f) { kind = Kind.Wreck; across = Mathf.Lerp(13.5f, 17f, a); up = Mathf.Lerp(-4.5f, -1.5f, b); }
-                else if (pick < 0.70f) { kind = Kind.Rocks; across = Mathf.Lerp(8.5f, 15f, a); up = Mathf.Lerp(-5f, 2f, b); }
-                else if (pick < 0.90f) { kind = Kind.Balloon; across = Mathf.Lerp(12f, 28f, a); up = Mathf.Lerp(2f, 11f, b); }
+                if (pick < 0.26f) { kind = Kind.Wreck; across = Mathf.Lerp(13.5f, 17f, a); up = Mathf.Lerp(-4.5f, -1.5f, b); }
+                else if (pick < 0.46f) { kind = Kind.Mast; across = Mathf.Lerp(9.5f, 15f, a); up = Mathf.Lerp(-5f, -1.5f, b); }
+                else if (pick < 0.64f) { kind = Kind.Prow; across = Mathf.Lerp(12.5f, 18f, a); up = Mathf.Lerp(-5.5f, -2f, b); }
+                else if (pick < 0.84f) { kind = Kind.Hulk; across = Mathf.Lerp(15f, 25f, a); up = Mathf.Lerp(8f, 14f, b); }
+                else if (pick < 0.93f) { kind = Kind.Rocks; across = Mathf.Lerp(8.5f, 15f, a); up = Mathf.Lerp(-5f, 2f, b); }
                 else { kind = Kind.Trees; across = Mathf.Lerp(10f, 16f, a); up = Mathf.Lerp(-6f, -1.5f, b); }
                 return true;
             }
@@ -181,7 +183,7 @@ namespace Runner.Game
             double corner = _legEnd;
             float to = -_turnAfter * Mathf.Lerp(4f, 12f, Dice(2));
             int place = _settings.PlaceAt((long)(corner * 1000.0));
-            if (place > 0) { Put(place == 1 ? Kind.Mill : place == 2 ? Kind.Wreck : Kind.Spire, corner - 0.01, to, place == 3 ? -2f : place == 2 ? 0.5f : -4f, place == 1 ? 24f : 30f); return; }
+            if (place > 0) { Put(place == 1 ? Kind.Mill : place == 2 ? (Dice(1) < 0.5f ? Kind.Wreck : Kind.Prow) : Kind.Spire, corner - 0.01, to, place == 3 ? -2f : place == 2 ? 0.5f : -4f, place == 1 ? 24f : 30f); return; }
             Put(Dice(1) < 0.5f ? Kind.Cliff : Kind.Village, corner - 0.01, to, Dice(1) < 0.5f ? -14f : -6f, 40f);
         }
 
@@ -196,7 +198,9 @@ namespace Runner.Game
         {
             if (kind == Kind.Cliff && Standing(Kind.Cliff) >= MostCliffs) kind = Kind.Village;
             if (kind == Kind.Village && Standing(Kind.Village) >= MostVillages) kind = Kind.Beacon;
-            if (kind == Kind.Wreck && Standing(Kind.Wreck) >= MostWrecks) kind = Kind.Rocks;
+            if (kind == Kind.Wreck && Standing(Kind.Wreck) >= MostWrecks) kind = Kind.Mast;
+            if (kind == Kind.Prow && Standing(Kind.Prow) >= MostProws) kind = Kind.Mast;
+            if (kind == Kind.Hulk && Standing(Kind.Hulk) >= MostHulks) { kind = Kind.Rocks; up -= 11f; }
             float yaw;
             Vector3 place = _path.At(at, across, true, out yaw);
             place += PathMap.Forward(yaw) * beyond;
@@ -214,6 +218,9 @@ namespace Runner.Game
                 case Kind.Rocks: mesh = m.Islet; break;
                 case Kind.Balloon: mesh = m.Balloon; break;
                 case Kind.Wreck: mesh = m.Wreck; size *= 1.15f; turn = yaw + Mathf.Sign(across) * Mathf.Lerp(48f, 74f, Dice(8)); break;
+                case Kind.Hulk: mesh = m.Hulk; turn = yaw + (Dice(8) < 0.5f ? 0f : 180f) + Mathf.Lerp(-22f, 22f, Dice(9)); break;
+                case Kind.Prow: mesh = m.Prow; break;
+                case Kind.Mast: mesh = m.Mast; break;
                 case Kind.Spire: mesh = m.Spire; size *= 1f + 0.5f * Dice(8); break;
                 default: mesh = m.Kite; turn = yaw + Mathf.Sign(across) * 20f; break;
             }
@@ -254,6 +261,20 @@ namespace Runner.Game
                         break;
                     case Kind.Wreck:
                         _effects.Glow(p.Rest + Vector3.up * 1.2f, 4.5f, Shapes.Warm, 0.18f);
+                        break;
+                    case Kind.Hulk:
+                        // Still afloat, rolling slowly with nobody at the wheel.
+                        p.Whole.localPosition = p.Rest + Vector3.up * (Mathf.Sin(t * 0.45f) * 0.6f);
+                        p.Whole.localRotation = Quaternion.Euler(0f, p.Yaw, 0f) * Quaternion.Euler(5f + 1.5f * Mathf.Sin(t * 0.33f), 0f, 4f * Mathf.Sin(t * 0.5f));
+                        _effects.Glow(p.Whole.localPosition + Vector3.down * 4f, 3.6f, Shapes.Warm, 0.22f);
+                        break;
+                    case Kind.Prow:
+                        _effects.Glow(p.Rest + Vector3.up * 2f, 4f, Shapes.Warm, 0.12f);
+                        break;
+                    case Kind.Mast:
+                        // The lamp still burns; it leans 3.5 degrees, so the light is a little to one side.
+                        float tall = p.Whole.localScale.y;
+                        _effects.Glow(p.Rest + p.Whole.localRotation * new Vector3(-0.79f, 12.9f, 0f) * tall, 2.6f + 0.3f * Mathf.Sin(t * 1.7f), Shapes.Warm, 0.5f);
                         break;
                     case Kind.Spire:
                         // Now and then the mast draws a little lightning out of the air.
