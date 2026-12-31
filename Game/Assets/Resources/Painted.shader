@@ -175,7 +175,10 @@ Shader "Runner/Painted"
                 float2 grainAt = kind == 0 ? lerp(wall * 0.55 + float2(0, _Time.y * 0.05), ground * 0.21, up)
                     : kind == 2 ? i.uv.xy * float2(1.7, 0.16) : kind == 7 ? i.uv.xy * float2(0.30, 0.95) : kind == 11 ? i.uv.xy * 1.3 + ground * 0.4 : kind == 5 ? i.uv.xy * float2(0.07, 0.24) : i.uv.xy * float2(0.38, 0.20);
                 half4 fine = SAMPLE_TEXTURE2D(_StormNoise, sampler_StormNoise, grainAt);
-                half broad = SAMPLE_TEXTURE2D(_StormNoise, sampler_StormNoise, ground * 0.045).r;
+                // The pattern lies at an angle to every stretch of road. In line with it, it came back every 22 metres
+                // with its puddles in the same lane.
+                float2 askew = float2(dot(ground, float2(0.0381, 0.0239)), dot(ground, float2(-0.0239, 0.0381)));
+                half broad = SAMPLE_TEXTURE2D(_StormNoise, sampler_StormNoise, askew).r;
                 half wet = broad * 0.75 + fine.r * 0.25;
                 puddle = smoothstep(0.49, 0.60, wet) * up * _Flood;
                 if (kind == 2 || kind == 7) puddle *= 0.25;      // sloping boards shed water, and hazards keep their colour
@@ -189,7 +192,7 @@ Shader "Runner/Painted"
                     puddle = saturate((level - stone.a) * 4.5) * up;
                     paint *= 1 - 0.50 * smoothstep(0.35, 0.95, level);      // stones round a puddle are soaked dark
                     // Large light and dark stretches, so that the pattern of the stones never shows.
-                    half stretch = smoothstep(0.36, 0.64, SAMPLE_TEXTURE2D(_StormNoise, sampler_StormNoise, ground * 0.019 + 0.37).r);
+                    half stretch = smoothstep(0.36, 0.64, SAMPLE_TEXTURE2D(_StormNoise, sampler_StormNoise, askew.yx * 0.42 + 0.37).r);
                     paint *= lerp(half3(0.50, 0.60, 0.62), half3(1.25, 1.18, 1.08), stretch);
                     half2 slope = stone.rg * 2 - 1;
                     lean = (i.right * slope.x + half2(-i.right.y, i.right.x) * slope.y) * (1 - puddle);

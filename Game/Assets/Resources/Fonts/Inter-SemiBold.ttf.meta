@@ -1,5 +1,5 @@
 fileFormatVersion: 2
-guid: 3d544d5fb57a7614595260acdced303f
+guid: a667608d61d810f4d869d90382cdbffe
 TrueTypeFontImporter:
   externalObjects: {}
   serializedVersion: 4
@@ -9,7 +9,7 @@ TrueTypeFontImporter:
   characterPadding: 1
   includeFontData: 1
   fontNames:
-  - Runner Round
+  - Inter
   fallbackFontReferences: []
   customCharacters: 
   fontRenderingMode: 0

@@ -25,7 +25,8 @@ try {
 if (-not $tree) { 'STOPPED: the list of files could not be made.'; exit 1 }
 
 foreach ($file in $private) { if (git ls-tree -r --name-only $tree -- $file) { "STOPPED: $file would have been published."; exit 1 } }
-$leaks = git grep -nIP '[A-Za-z0-9._-]+@(?!users\.noreply|anthropic\.com)[A-Za-z0-9.-]+\.[a-z]{2,}|BEGIN [A-Z ]*PRIVATE KEY|C:[\\/]+Users' $tree -- . ':!publish.ps1'
+# newtypography.co.uk is the designer of the font Anton, whose licence must be passed on word for word.
+$leaks = git grep -nIP '[A-Za-z0-9._-]+@(?!users\.noreply|anthropic\.com|newtypography\.co\.uk\b)[A-Za-z0-9.-]+\.[a-z]{2,}|BEGIN [A-Z ]*PRIVATE KEY|C:[\\/]+Users' $tree -- . ':!publish.ps1'
 if ($LASTEXITCODE -gt 1) { 'STOPPED: the check for private details did not work.'; exit 1 }
 if ($leaks) { 'STOPPED: private details found:'; $leaks; exit 1 }
 

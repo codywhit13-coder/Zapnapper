@@ -127,6 +127,18 @@ namespace Runner.Rules
             _nextCornerMm = LegLength();
         }
 
+        /// <summary>A course that begins with these rows, one after the other, and then goes on by itself.</summary>
+        public Course(ulong seed, Settings settings, IEnumerable<Row> first) : this(seed, settings)
+        {
+            foreach (Row row in first)
+            {
+                _rows.Add(row);
+                _cursorMm = row.EndMm;
+                _heading += row.TurnDirection;
+            }
+            _nextCornerMm = _cursorMm + LegLength();
+        }
+
         /// <summary>Row by number, building more course if needed.</summary>
         public Row this[int index]
         {

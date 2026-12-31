@@ -7,7 +7,7 @@ Shader "Runner/Vapour"
     {
         _Color ("Tint", Color) = (1,1,1,1)
         _AngryA ("Angry: right, left, above, solid", 2D) = "black" {}
-        _AngryB ("Angry: behind, front, own light, lightning", 2D) = "black" {}
+        _AngryB ("Angry: behind, front, own light, edge of eyes and teeth", 2D) = "black" {}
         _SmugA ("Smug", 2D) = "black" {}
         _SmugB ("Smug", 2D) = "black" {}
         _Smug ("Smug (1) or angry (0)", Range(0,1)) = 0
@@ -27,6 +27,8 @@ Shader "Runner/Vapour"
         CBUFFER_END
         TEXTURE2D(_AngryA); TEXTURE2D(_AngryB); TEXTURE2D(_SmugA); TEXTURE2D(_SmugB);
         SAMPLER(sampler_AngryA);
+
+        #define FACE 0.88       // how large the face is; make_clouds.py has the same number
 
         // It is thick, not a card, so it counts as a little nearer than it is drawn.
         float4 Place(float3 world)
@@ -95,7 +97,8 @@ Shader "Runner/Vapour"
             {
                 float t = _Time.y * _Roll;
                 half4 n = SAMPLE_TEXTURE2D(_StormNoise, sampler_StormNoise, i.at * 0.13 + float2(t * 0.010, -t * 0.014));
-                half face = exp(-(i.at.x * i.at.x * 0.55 + i.at.y * i.at.y * 0.9));
+                float2 at = i.at / FACE;         // measured by the face, for all that belongs to it
+                half face = exp(-(at.x * at.x * 0.55 + at.y * at.y * 0.9));
                 // It rolls up and outwards for ever: two copies take turns, each starting again while it cannot be seen.
                 float2 flow = (i.at * float2(0.10, 0.09) + float2(0, 0.10) + (n.gb - 0.5) * 0.9) * (0.055 * (1 - 0.80 * face));
                 float p = frac(t * 0.16), q = frac(t * 0.16 + 0.5);
@@ -110,7 +113,7 @@ Shader "Runner/Vapour"
                 half rag = tear.x * 0.6 + tear.y * 0.4;
                 a.a = saturate(a.a * 1.45 - rag * 0.75 * (1 - a.a * 0.45));
                 // Below, it dissolves into rain.
-                a.a *= smoothstep(-2.75, -1.15, i.at.y + (n.r - 0.5) * 1.2);
+                a.a *= smoothstep(-3.15, -1.45, i.at.y + (n.r - 0.5) * 1.2);
 
                 float3x3 mine = float3x3(normalize(float3(UNITY_MATRIX_M._m00, UNITY_MATRIX_M._m10, UNITY_MATRIX_M._m20)),
                                          normalize(float3(UNITY_MATRIX_M._m01, UNITY_MATRIX_M._m11, UNITY_MATRIX_M._m21)),
@@ -119,7 +122,7 @@ Shader "Runner/Vapour"
                 half3 c = moon.color * (Lit(mul(mine, moon.direction), a, b) * 0.36);
                 c += unity_FogColor.rgb * (a.b * 0.55 + b.g * 0.22);
                 // Its belly is heavy with rain, and dark like the storm behind it.
-                c *= lerp(0.38, 1, smoothstep(-1.7, 0.9, i.at.y)) * (0.82 + 0.36 * tear.y);
+                c *= lerp(0.38, 1, smoothstep(-2.0, 1.1, i.at.y)) * (0.82 + 0.36 * tear.y);
                 #if defined(_ADDITIONAL_LIGHTS)
                 uint count = GetAdditionalLightsCount();
                 for (uint k = 0u; k < count; k++)
@@ -130,13 +133,39 @@ Shader "Runner/Vapour"
                 #endif
                 c = lerp(dot(c, half3(0.3, 0.5, 0.2)).xxx * half3(0.86, 1.0, 1.20), c, 0.50) * _Color.rgb;       // slate, like the clouds behind it
 
-                // Lids: the eyes narrow along their own slant.
-                float2 e = float2(abs(i.at.x) - 0.72, i.at.y - lerp(0.25, 0.30, _Smug));
-                half eye = saturate(1.6 - length(e / float2(0.62, 0.34)) * 1.2);
-                half shut = smoothstep(0.24 * _Open - 0.05, 0.24 * _Open + 0.04, abs(e.y - e.x * lerp(0.42, 0.10, _Smug)));
-                half fire = b.a * (1 - eye * shut) * _Fire;
-                c += lerp(half3(0.05, 0.30, 1.3), half3(1.3, 2.3, 3.7), saturate(fire * 1.1)) * (fire * 1.35);
-                c += half3(0.055, 0.140, 0.34) * (b.b * _Fire * lerp(1, 0.35 + 0.65 * _Open, eye) * 1.10);
+                // Eyes and teeth. The picture holds the distance to their edge, so they are sharp at any size,
+                // and one face turns smoothly into the other.
+                half edge = 0;
+                if (_Smug < 0.99) edge += SAMPLE_TEXTURE2D(_AngryB, sampler_AngryA, i.uv).a * (1 - _Smug);
+                if (_Smug > 0.01) edge += SAMPLE_TEXTURE2D(_SmugB, sampler_AngryA, i.uv).a * _Smug;
+                float d = (edge - 0.5) * 0.70;
+                half up = smoothstep(-0.30, -0.20, at.y);          // 1 = eyes, 0 = mouth
+                bool left = at.x < 0;
+                float tilt = lerp(0.46, left ? 0.06 : 0.24, _Smug), roof = lerp(0.10, left ? 0.13 : 0.03, _Smug), floor_ = lerp(0.34, 0.27, _Smug);
+                float2 e = float2(abs(at.x) - 0.78, at.y - 0.34);
+                e = float2(e.x * cos(tilt) + e.y * sin(tilt), e.y * cos(tilt) - e.x * sin(tilt));
+                float bow = saturate(1 - e.x * e.x / (e.x > 0 ? 0.55 : 0.38));
+                float lid = lerp(-floor_, roof, _Open) * bow - e.y;      // how far below the upper lid
+                if (_Open < 0.99) d = lerp(d, min(d, lid), up);
+                half soft_ = clamp(fwidth(d), 0.002, 0.05);
+                half ink = smoothstep(-soft_, soft_, d);
+                // A cool rim, white hot within.
+                half hot = smoothstep(0.0, lerp(0.075, 0.12, up), d);
+                half3 fire = lerp(half3(0.03, 0.30, 1.35), half3(0.50, 0.98, 1.55), hot);
+                // Under the lid it is shaded; a slit pupil is fixed on you.
+                float2 pupil = float2(abs(at.x) - 0.72, at.y - 0.27);
+                half iris = length(pupil / float2(0.34, 0.30));
+                half3 eye = lerp(half3(0.95, 1.45, 1.95), half3(0.05, 0.40, 1.40), smoothstep(0.15, 1.45, iris));
+                eye = lerp(half3(0.03, 0.30, 1.35), eye, hot) * lerp(0.30, 1, smoothstep(0.0, 0.20, lid));
+                half slit = 0.062 * saturate(1 - pupil.y * pupil.y / 0.085) - abs(pupil.x);
+                eye = lerp(eye, half3(0.004, 0.020, 0.075), smoothstep(-0.012, 0.012, slit));
+                fire = lerp(fire, eye, up) * _Fire;
+                // Its light on the vapour round about.
+                half shine = lerp(1, 0.30 + 0.70 * _Open, up) * _Fire;
+                c += half3(0.055, 0.140, 0.34) * (b.b * shine * 1.10);
+                c += half3(0.020, 0.085, 0.30) * (exp(min(d, 0) * 11) * shine);
+                c = lerp(c, fire, ink);
+                a.a = max(a.a, ink);
                 // Lightning deep in the thick of it shows through the creases.
                 half deep = saturate(n.r * 2.4 - 1.05) * saturate(1.1 - b.g) * (1 - face);
                 c += half3(0.10, 0.21, 0.48) * (deep * _Brew);

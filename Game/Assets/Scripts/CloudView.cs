@@ -29,7 +29,7 @@ namespace Runner.Game
         private float _anger, _smug;
         private float _steam, _drip, _crackle;
         private float _blink = 2f;
-        private float _size = 1f, _fed;
+        private float _size = 1f, _held = 1f, _fed;
         private float _front;       // 0 = behind you, 1 = ahead of you, to attack
 
         public CloudView(Shapes shapes, Transform root, Effects effects)
@@ -38,7 +38,7 @@ namespace Runner.Game
             _vapour = new Material(Resources.Load<Shader>("Vapour"));
             foreach (string name in new[] { "AngryA", "AngryB", "SmugA", "SmugB" }) _vapour.SetTexture("_" + name, Resources.Load<Texture2D>("Clouds/" + name));
             // The size of the block of air in make_clouds.py.
-            const float side = 3.8f, low = -2.9f, high = 2.8f;
+            const float side = 4.8f, low = -3.3f, high = 3.9f;
             var sheet = new Mesh
             {
                 name = "cloud",
@@ -60,7 +60,7 @@ namespace Runner.Game
             _height = 0.9f;
             _anger = 1f;
             _smug = _fed = _front = 0f;
-            _size = 1f;
+            _size = _held = 1f;
         }
 
         public void Chase(Run run, Settings settings, Vector3 hero, float yaw, Vector3 camera, float dt)
@@ -97,7 +97,9 @@ namespace Runner.Game
                 p = Vector3.Lerp(p, there, over);
                 p.y = high;
             }
-            _size = Mathf.Lerp(1f, 1.55f, _front);
+            // In the air it is right behind you, so a little smaller, or it would hide the road.
+            _held = Mathf.MoveTowards(_held, run.Gliding ? 0.74f : 1f, dt * 0.6f);
+            _size = Mathf.Lerp(_held, 1.55f, _front);
             Pose(p, camera, close ? Mood.Fume : Mood.Sulk, dt);
         }
 
@@ -109,7 +111,7 @@ namespace Runner.Game
         }
 
         /// <summary>Where the bolt goes in.</summary>
-        public Vector3 Mouth { get { return _cloud.localPosition + _cloud.localRotation * new Vector3(0.04f, -0.72f, -0.9f) * _size; } }
+        public Vector3 Mouth { get { return _cloud.localPosition + _cloud.localRotation * new Vector3(0f, -1.0f, -0.9f) * _size; } }
 
         public Vector3 Centre { get { return _cloud.localPosition; } }
         /// <summary>1 when it is ahead of the runner, attacking.</summary>
@@ -120,7 +122,7 @@ namespace Runner.Game
         {
             _sway += dt;
             _fed = fed;
-            _size = Mathf.Lerp(_size, 0.80f, 1f - Mathf.Exp(-dt * 5f));     // far enough off to be seen whole
+            _size = Mathf.Lerp(_size, 0.66f, 1f - Mathf.Exp(-dt * 5f));     // far enough off to be seen whole
             Vector3 p = Vector3.Lerp(_cloud.localPosition, goal, 1f - Mathf.Exp(-dt * 7f));
             Pose(p, camera, Mood.Gloat, dt);
         }

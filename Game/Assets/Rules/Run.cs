@@ -129,6 +129,14 @@ namespace Runner.Rules
             Course = new Course(seed, settings);
         }
 
+        /// <summary>A run on a course that begins with fixed rows. Only for lessons; it is never scored.</summary>
+        internal Run(ulong seed, Settings settings, IEnumerable<Row> first)
+        {
+            _s = settings;
+            Seed = seed;
+            Course = new Course(seed, settings, first);
+        }
+
         /// <summary>More swipes than this in one step are ignored. No hand is that fast.</summary>
         public const int MaxSwipesPerStep = 4;
 
