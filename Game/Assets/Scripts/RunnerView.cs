@@ -70,14 +70,38 @@ namespace Runner.Game
             _figure = new HeroView(shapes, _hero);
             _root = root;
             _bolt = Object.Instantiate(Resources.Load<StolenBolt>("StolenBolt"), _figure.Hand, false);     // once, at start-up
-            _wing = shapes.Part(WingMesh(), _hero, Vector3.zero, shapes.Fabric);
+            _wing = shapes.Part(null, _hero, Vector3.zero, shapes.Fabric);
             _cloud = new CloudView(shapes, root, effects);
+            Wear();
         }
 
-        /// <summary>A patched sailcloth wing on bent ribs, which opens for a glide.</summary>
-        private static Mesh WingMesh()
+        private Color _glow = Shapes.Bolt, _burst = new Color(1.0f, 2.0f, 4.0f, 0f);
+        private int _wingWorn = -1;
+
+        /// <summary>Puts on the chosen looks. Never during a run: it makes a new wing.</summary>
+        public void Wear()
         {
-            Color red = new Color(0.50f, 0.15f, 0.12f), cream = new Color(0.52f, 0.49f, 0.42f), rib = new Color(0.17f, 0.13f, 0.10f);
+            Looks.Look bolt = Looks.Get(Looks.Bolt, Looks.Chosen(Looks.Bolt)), outfit = Looks.Get(Looks.Outfit, Looks.Chosen(Looks.Outfit));
+            _bolt.Wear(bolt.Main, bolt.Second);
+            _glow = bolt.Second;
+            _burst = new Color(0.8f + 3.2f * bolt.Main.linear.r, 0.8f + 2.8f * bolt.Main.linear.g, 0.8f + 3.2f * bolt.Main.linear.b, 0f);
+            _figure.Wear(outfit.Main, outfit.Second);
+            int wing = Looks.Chosen(Looks.Wing);
+            if (wing == _wingWorn) return;
+            _wingWorn = wing;
+            var filter = _wing.GetComponent<MeshFilter>();
+            if (filter.sharedMesh != null) Object.Destroy(filter.sharedMesh);
+            filter.sharedMesh = WingMesh(Looks.Get(Looks.Wing, wing).Main, Looks.Get(Looks.Wing, wing).Second);
+        }
+
+        /// <summary>Opens the wing on the title screen, to show what it looks like.</summary>
+        public bool ShowWing;
+        private float _shown;
+
+        /// <summary>A patched sailcloth wing on bent ribs, which opens for a glide.</summary>
+        private static Mesh WingMesh(Color red, Color cream)
+        {
+            Color rib = new Color(0.17f, 0.13f, 0.10f);
             var s = new Sculpt();
             for (int side = -1; side <= 1; side += 2)
             {
@@ -158,7 +182,7 @@ namespace Runner.Game
             Vector3 feet = _place + Vector3.up * 0.1f, chest = _place + Vector3.up * 1.2f;
             var dust = new Color(0.20f, 0.23f, 0.27f, 0.45f);     // spray from the wet stone
             var gold = new Color(1.6f, 1.1f, 0.35f, 0f);
-            var blue = new Color(1.0f, 2.0f, 4.0f, 0f);
+            Color blue = _burst;
             if ((e & StepEvents.Stumbled) != 0)
             {
                 _wobble = 1f;
@@ -197,7 +221,12 @@ namespace Runner.Game
         {
             _hero.localPosition = _place = Vector3.zero;
             _hero.localRotation = Quaternion.identity;
-            _wing.gameObject.SetActive(false);
+            _shown = Mathf.MoveTowards(_shown, ShowWing ? 1f : 0f, dt * 3f);
+            float open = Mathf.SmoothStep(0f, 1f, _shown);
+            _wing.gameObject.SetActive(open > 0.01f);
+            _wing.localScale = new Vector3(open, 1f, Mathf.Lerp(0.4f, 1f, open)) * 0.8f;
+            _wing.localPosition = new Vector3(0f, 2.25f, -0.35f);
+            _wing.localRotation = Quaternion.Euler(-48f, 0f, 0f);
             _figure.Move(HeroView.Act.Idle, 0f, 0f, dt);
             _figure.Trail(new Vector3(0.25f, 0f, -1f).normalized, 4f, dt);
             _bolt.Animate(TitleCharge, 0f, dt, Choices.Calm);
@@ -344,7 +373,7 @@ namespace Runner.Game
         /// <summary>The bolt lights up its surroundings as it charges.</summary>
         private void BoltLight(float charge)
         {
-            _effects.Glow(_bolt.transform.position - _root.position, Mathf.Lerp(0.9f, 1.7f, charge), Shapes.Bolt, Mathf.Lerp(0.16f, 0.34f, charge));
+            _effects.Glow(_bolt.transform.position - _root.position, Mathf.Lerp(0.9f, 1.7f, charge), _glow, Mathf.Lerp(0.16f, 0.34f, charge));
         }
 
         private void Trails(Run run, HeroView.Act act, float charge, Vector3 position, float yaw, float dt)
@@ -478,7 +507,7 @@ namespace Runner.Game
             meet.y = Mathf.Max(meet.y, 3.2f);
             Vector3 away = Vector3.up * (Mathf.SmoothStep(0f, 1f, (t - 0.9f) / 1.2f) * 0.5f);
             float fed = Mathf.SmoothStep(0f, 1f, (t - 0.62f) / 0.33f);
-            _cloud.Snatch(meet + Vector3.up * 0.7f + away, _camera.transform.localPosition, fed, dt);
+            _cloud.Snatch(meet + Vector3.up * 1.0f + away, _camera.transform.localPosition, fed, dt);
             _bolt.transform.localPosition = Vector3.Lerp(_place + Vector3.up * 1.2f, _cloud.Mouth, rise);
             _bolt.transform.localRotation = Quaternion.LookRotation(_bolt.transform.localPosition - _camera.transform.localPosition) * Quaternion.Euler(0f, 0f, Choices.Calm ? 0f : Mathf.Sin(t * 14f) * 14f * Mathf.Clamp01(2f - t));
             _bolt.Swallowed = fed;

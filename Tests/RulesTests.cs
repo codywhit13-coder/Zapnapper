@@ -50,6 +50,7 @@ public static class RulesTests
         Test("The course gets harder, then stays steady", GetsHarder);
         Test("Edited replays are refused or score differently", EditedReplays);
         Test("Weeks change on Monday 00:00 UTC and each has its own fixed course", Weeks);
+        Test("The lesson: waits for each swipe, cannot be lost, and ends in a glide with a safe landing", Lessons);
         Test("Broken settings files are refused with a clear message", BadSettings);
     }
 
@@ -982,6 +983,38 @@ public static class RulesTests
             bool threw = false;
             try { Replay.FromText(j).Play(S); } catch (FormatException) { threw = true; }
             Check(threw, "accepted junk: " + j.Substring(0, Math.Min(20, j.Length)));
+        }
+    }
+
+    /// <summary>Pupils who swipe at once, late, only after a long wait, or first the wrong way.</summary>
+    private static void Lessons()
+    {
+        for (int pupil = 0; pupil < 60; pupil++)
+        {
+            var lesson = new Lesson(S);
+            var run = lesson.Begin((ulong)pupil);
+            var dice = new Dice((ulong)pupil);
+            int think = pupil < 20 ? 0 : dice.Range(0, 90), waited = 0, gate = 0, frames = 0;
+            var pilot = new Pilot(run, S, 0, 1);
+            bool perfect = false;
+            while (run.Glide == null || run.Gliding || run.PositionMm < run.Glide.SafeUntilMm)
+            {
+                Check(++frames < 20000, "the lesson got stuck at gate " + lesson.Number);
+                if (lesson.Advising(run))
+                {
+                    if (lesson.Number != gate) { gate = lesson.Number; waited = 0; }
+                    if (waited == 0 && pupil % 2 == 1) Check(!lesson.Offer((Swipe)(((int)lesson.Next.Swipe + 1) % 4), run), "a wrong swipe was accepted");
+                    if (waited++ == think) Check(lesson.Offer(lesson.Next.Swipe, run), "the right swipe was refused");
+                }
+                if (!lesson.MayStep(run)) continue;
+                run.Step();
+                if ((run.Events & StepEvents.PerfectTurn) != 0) perfect = true;
+                Check(run.End == RunEnd.None && run.StumbleStepsLeft == 0, "pupil " + pupil + " came to grief at " + run.Metres + " m: " + run.End);
+            }
+            Check(lesson.Over && perfect, "a move was left out, or the turn was not perfect");
+            // The road goes on as an ordinary course.
+            while (run.Metres < 6000 && run.End == RunEnd.None) { pilot.Think(); run.Step(); }
+            Check(run.End == RunEnd.None, "the road after the lesson cannot be run: " + run.End + " at " + run.Metres);
         }
     }
 

@@ -81,6 +81,8 @@ namespace Runner.Game
             var rest = new Matrix4x4[bones.Length];
             for (int i = 0; i < bones.Length; i++) rest[i] = bones[i].worldToLocalMatrix * _root.localToWorldMatrix;
             mesh.bindposes = rest;
+            _body = mesh;
+            _dyed = mesh.colors32;
             mesh.UploadMeshData(false);
 
             var skin = new GameObject("Thief").AddComponent<SkinnedMeshRenderer>();
@@ -93,6 +95,39 @@ namespace Runner.Game
             skin.sharedMaterial = shapes.Cloth;
             skin.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
             skin.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+        }
+
+        private Mesh _body;
+        private Color32[] _dyed;        // as sculpted, with the shade in the folds
+
+        /// <summary>Dyes the coat and the scarf. Everything else keeps its own colour. Not for use in a run.</summary>
+        public void Wear(Color coat, Color scarf)
+        {
+            // As sculpted: the coat is smooth 51 and grey; the scarf is smooth 46 and red.
+            var colors = (Color32[])_dyed.Clone();
+            for (int i = 0; i < colors.Length; i++)
+            {
+                Color32 c = _dyed[i];
+                if (c.a == 51) colors[i] = Dye(coat, c.g / 87f, c.a);
+                else if (c.a == 46 && c.r > c.g * 1.7f) colors[i] = Dye(scarf, c.r / 142f, c.a);
+            }
+            _body.colors32 = colors;
+            var ends = new Color32[ScarfSlices * 4 * 2];
+            for (int i = 0; i < ends.Length; i++)
+            {
+                Color c = scarf * (0.92f + 0.08f * Mathf.Sin(i / 4 * 1.9f));
+                c.a = 0.40f;
+                ends[i] = c;
+            }
+            _scarf.colors32 = ends;
+        }
+
+        private static Color32 Dye(Color c, float shade, byte smooth)
+        {
+            c *= Mathf.Min(shade, 1.35f);
+            Color32 dyed = c;
+            dyed.a = smooth;
+            return dyed;
         }
 
         private static Mesh ScarfMesh(Shapes shapes, Transform root)

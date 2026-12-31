@@ -45,7 +45,7 @@ namespace Runner.Game
         {
             _folder = Argument("-check");
             if (_folder == null) return;
-            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-calm") >= 0) Choices.PretendCalm();
+            Choices.Forget(Array.IndexOf(Environment.GetCommandLineArgs(), "-calm") >= 0);
             float.TryParse(Argument("-notch-top"), NumberStyles.Float, CultureInfo.InvariantCulture, out _notchTop);
             float.TryParse(Argument("-notch-bottom"), NumberStyles.Float, CultureInfo.InvariantCulture, out _notchBottom);
             _view = GetComponentInChildren<Camera>();
@@ -75,6 +75,7 @@ namespace Runner.Game
             for (int i = 0; i < 5; i++) yield return null;  // let the window settle
             FitHud();
             for (int i = 0; i < 90; i++) Advance(Tick);
+            CheckSwipes();
             yield return Picture("01-title");
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-tune") >= 0) { Tune(); File.WriteAllText(Path.Combine(_folder, "tune.txt"), _report.ToString()); Application.Quit(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-motion") >= 0) { Motion(); File.WriteAllText(Path.Combine(_folder, "motion.txt"), _report.ToString()); Application.Quit(); yield break; }
@@ -82,6 +83,7 @@ namespace Runner.Game
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-models") >= 0) { yield return CloseUps(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-cloud") >= 0) { yield return CloudShots(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-places") >= 0) { yield return PlaceShots(); yield break; }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-new") >= 0) { yield return GoalsAndLooks(); yield return Pausing(); yield return Learning(); File.WriteAllText(Path.Combine(_folder, "new.txt"), _report.ToString()); Application.Quit(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-film") >= 0) { yield return Film(); yield break; }
 
             var normal = new Scene { Seed = 7 };
@@ -134,6 +136,8 @@ namespace Runner.Game
             yield return Ending("16-gap-fall", FindEnding(RunEnd.FellInGap));
             yield return Ending("17-missed-turn", FindEnding(RunEnd.MissedTurn));
 
+            NothingUnseen();
+
             Play(normal);
             for (int i = 0; i < 300; i++) MoveOn(normal);
             OnApplicationPause(true);
@@ -141,7 +145,7 @@ namespace Runner.Game
 
             // The longest texts the game can show.
             _hud.Score(1234567);
-            _hud.ShowEnd(1234567, "Two stumbles. The cloud caught you.", "The Cloud: That looked very stationary.", "Best this week: 1234567 m", false, "Weekly course", 1500000);
+            _hud.ShowEnd(1234567, "Two stumbles. The cloud caught you.", "The Cloud", "That looked very stationary.", false, "Best this week: 1234567 m", false, "Weekly course", 1500000);
             _hud.Readout("Storm test build    120 fps    slowest 1000 ms    20.0 m/s");
             yield return Picture("18-longest-text");
             _hud.OpenSettings();
@@ -156,6 +160,20 @@ namespace Runner.Game
             _hud.Pop("Bolt full! Jump or wait", 1f);
             _hud.RingWorth(3);
             yield return Picture("29-longest-pop");
+
+            // Everything a run can show at once: the storm warning, a word of praise and a goal, none on top of another.
+            _hud.Score(1234567);
+            _hud.Warn("The cloud attacks!");
+            _hud.Pop("Extra charge spilled!", 1f);
+            _hud.Banner("Goal! " + Goals.Longest());
+            _hud.Animate(0.5f);
+            yield return Picture("55-storm-warning");
+            _hud.ShowEnd(1234567, "Two stumbles. The cloud caught you.", "New in your stash", "Midnight outfit, Emerald bolt!", true, "New best this week!", true, "Weekly course", 0);
+            yield return Picture("56-end-gift");
+
+            yield return GoalsAndLooks();
+            yield return Pausing();
+            yield return Learning();
 
             yield return Flicker(0);
             yield return Flicker(1);
@@ -343,6 +361,18 @@ namespace Runner.Game
                     yield return Picture("h-" + kind);
                     break;
                 }
+            // The airship graveyard's own things, set up on their own.
+            foreach (Mesh thing in new[] { _shapes.Models.Hulk, _shapes.Models.Prow, _shapes.Models.Mast, _shapes.Models.Wreck })
+            {
+                Debug.Log("CORNERS " + thing.name + " " + thing.vertexCount);
+                Vector3 there = hero.position + new Vector3(0f, 40f, 0f);
+                GameObject one = _shapes.Take(thing, there, Quaternion.Euler(0f, 60f, 0f), Vector3.one);
+                eye.position = there + new Vector3(-9f, 9f, -21f);
+                eye.LookAt(there + Vector3.up * (thing.name == "hulk" ? -1f : thing.name == "wreck" ? 2f : 5f));
+                _view.fieldOfView = 50f;
+                yield return Picture("m-" + thing.name);
+                _shapes.Return(one);
+            }
             foreach (string kind in new[] { "village", "cliff", "mill", "trees" })
                 foreach (MeshFilter f in GetComponentsInChildren<MeshFilter>())
                 {
@@ -394,8 +424,74 @@ namespace Runner.Game
                 yield return Ahead("p-danger-" + place + "-late", scene, r => r.Danger == own && !r.Attack, 0.8f);
                 if (place == 1) { yield return Ahead("p-danger-1-low", scene, r => r.Danger == own && r.Hazards[0] == Hazard.Low, 0.7f); yield return Ahead("p-danger-1-high", scene, r => r.Danger == own && r.Hazards[0] == Hazard.High, 0.7f); }
             }
+            var both = new Scene { Seed = 101 };
+            Play(both);
+            yield return Ahead("p-lightning-beside", both, r => r.Danger == Danger.Strike && !r.Attack && r.Hazards[0] == Hazard.Block && (r.Hazards[1] == Hazard.Low || r.Hazards[1] == Hazard.High), 0.55f);
+            NothingUnseen();
             File.WriteAllText(Path.Combine(_folder, "places.txt"), _report.ToString());
             Application.Quit();
+        }
+
+        /// <summary>Plays through every place and looks half a second ahead: whatever can hit you must be there to see.</summary>
+        private void NothingUnseen()
+        {
+            int rows = 0, mixed = 0, unseen = 0;
+            string first = null;
+            for (ulong seed = 101; seed <= 104; seed++)
+            {
+                var scene = new Scene { Seed = seed };
+                Play(scene);
+                int last = -1;
+                for (int i = 0; i < 20000 && _run.End == RunEnd.None && _run.Metres < 4100; i++)
+                {
+                    MoveOn(scene);
+                    Row row = _run.Course[_run.NextRowIndex];
+                    if (row.Index == last || row.Kind != RowKind.Obstacles || row.Cleared || _run.Gliding) continue;
+                    if (row.StartMm - _run.PositionMm > _run.SpeedMmPerSec / 2) continue;
+                    last = row.Index;
+                    rows++;
+                    if (row.Danger == Danger.Strike && (Array.IndexOf(row.Hazards, Hazard.Low) >= 0 || Array.IndexOf(row.Hazards, Hazard.High) >= 0)) mixed++;
+                    for (int slot = 0; slot < 3; slot++)
+                    {
+                        if (_courseView.Shows(row, slot)) continue;
+                        unseen++;
+                        if (first == null) first = "; first at " + row.StartMm / 1000 + " m of course " + seed + ", lane " + (slot + 1) + ", " + row.Hazards[slot] + " beside " + row.Danger;
+                    }
+                }
+            }
+            _report.AppendLine((unseen > 0 || rows < 200 || mixed == 0 ? "PROBLEM: " : "") + "unseen obstacles: " + unseen + " in " + rows + " rows, " + mixed + " of them lightning beside something else" + first);
+        }
+
+        /// <summary>
+        /// A thumb swings in an arc: a swipe to the side must stay one swipe however much it sinks on its way,
+        /// and a swipe down, or a real turn without lifting, must still count.
+        /// </summary>
+        private void CheckSwipes()
+        {
+            int wrong = 0, tried = 0;
+            System.Action<string, string> want = (got, right) => { tried++; if (got != right) wrong++; };
+            foreach (float step in new[] { 0.5f, 2f, 6f })
+                foreach (int side in new[] { -1, 1 })
+                {
+                    string way = side < 0 ? "L" : "R", other = side < 0 ? "R" : "L";
+                    foreach (float radius in new[] { 40f, 55f, 75f })
+                        foreach (float from in new[] { -20f, -10f, 0f })
+                            foreach (float length in new[] { 15f, 25f, 38f })
+                            {
+                                var arc = new Vector2[24];
+                                for (int i = 0; i < arc.Length; i++)
+                                {
+                                    float a = from * Mathf.Deg2Rad + length / radius * i / (arc.Length - 1f);
+                                    arc[i] = new Vector2(side * Mathf.Sin(a), Mathf.Cos(a)) * radius;
+                                }
+                                want(SwipeReader.Trace(step, arc), way);
+                            }
+                    want(SwipeReader.Trace(step, Vector2.zero, new Vector2(side * 4f, -14f)), "D");
+                    want(SwipeReader.Trace(step, Vector2.zero, new Vector2(side * 4f, 14f)), "U");
+                    want(SwipeReader.Trace(step, Vector2.zero, new Vector2(side * 15f, 0f), new Vector2(side * 15f, -14f)), way + "D");
+                    want(SwipeReader.Trace(step, Vector2.zero, new Vector2(side * 15f, 0f), new Vector2(0f, 0f)), way + other);
+                }
+            _report.AppendLine((wrong > 0 ? "PROBLEM: " : "") + "swipes read wrongly: " + wrong + " of " + tried);
         }
 
         /// <summary>With -cloud: every place the cloud is seen, and each kind of ending as it unfolds.</summary>
@@ -646,6 +742,137 @@ namespace Runner.Game
             _report.AppendLine(fault == null ? "weekly: same course all week, new one on Monday, bests kept apart, buttons work" : "PROBLEM: " + fault);
         }
 
+        /// <summary>Goals on the title and at the end of a run, the stash, and every look that can be worn.</summary>
+        private IEnumerator GoalsAndLooks()
+        {
+            string fault = null;
+            Action<bool, string> need = (ok, what) => { if (!ok && fault == null) fault = what; };
+            ShowTitle();
+            for (int i = 0; i < 60; i++) Advance(Tick);
+            need(_hud.Press("stash") && _hud.StashOpen, "the Stash button did not open the stash");
+            yield return Picture("43-stash-new");
+            need(_hud.PressLook(Looks.Bolt, 4) && Looks.Chosen(Looks.Bolt) == 0, "a look that is not open yet could be worn");
+            _hud.Press("close");
+            need(!_hud.StashOpen, "the stash did not close");
+            _goals.Pretend(99);
+            ShowTitle();
+            need(_hud.Press("stash"), "the Stash button did not work twice");
+            for (int look = 1; look < Looks.Each; look++)
+            {
+                for (int kind = 0; kind < Looks.Kinds; kind++) need(_hud.PressLook(kind, look) && Looks.Chosen(kind) == look, "a look could not be chosen");
+                for (int i = 0; i < 30; i++) Advance(Tick);
+                yield return Picture("44-stash-" + look);
+            }
+            _hud.Press("close");
+            // The same looks from behind, on the ground and in the air.
+            for (int look = 1; look < Looks.Each; look++)
+            {
+                for (int kind = 0; kind < Looks.Kinds; kind++) Looks.Choose(kind, look);
+                _runnerView.Wear();
+                var scene = new Scene { Seed = 11 };
+                Play(scene);
+                if (look % 2 == 0) for (int i = 0; i < 20000 && !(_run.Gliding && _run.GlideTick > 60); i++) MoveOn(scene);
+                else for (int i = 0; i < 100; i++) MoveOn(scene);
+                yield return Picture("45-worn-" + look);
+            }
+            for (int kind = 0; kind < Looks.Kinds; kind++) Looks.Choose(kind, 0);
+            _runnerView.Wear();
+
+            // Goals are counted in a real run, said out loud, and make room for new ones.
+            _goals = new Goals(false);
+            ShowTitle();
+            string first = _goals.Words(1);
+            StartWeekly(true);
+            var pilot = new Pilot(_run, _settings, 0, 0);
+            bool said = false;
+            for (int i = 0; i < 3000 && _run.Metres < 420; i++)
+            {
+                pilot.Think();
+                Advance(Tick);
+                if (said || !_goals.Done(1)) continue;
+                said = true;
+                for (int k = 0; k < 20; k++) { pilot.Think(); Advance(Tick); }
+                yield return Picture("46-goal-reached");
+            }
+            need(said && _goals.Reached > 0, "running 300 m did not reach the first goal");
+            for (int i = 0; i < 20000 && _run.End == RunEnd.None; i++) Advance(Tick);
+            for (int i = 0; i < 90; i++) Advance(Tick);
+            yield return Picture("47-end-goals");
+            int before = _goals.Reached;
+            need(_hud.Press("home") && _state == State.Title, "the Home button did not go to the title");
+            need(_goals.Reached == before && _goals.Words(1) != first && !_goals.Done(1), "a reached goal did not make room for the next");
+            for (int i = 0; i < 60; i++) Advance(Tick);
+            yield return Picture("48-title-goals");
+            // The longest words a goal can have must fit, with its tally.
+            need(Goals.Longest().Length <= 34, "a goal's words are too long: " + Goals.Longest());
+            _hud.ShowRun();
+            _hud.Banner("Goal! " + Goals.Longest());
+            _hud.Animate(0.4f);
+            yield return Picture("49-longest-goal");
+            _report.AppendLine(fault == null ? "goals: counted, renewed, looks open and can be worn" : "PROBLEM: " + fault);
+        }
+
+        /// <summary>The pause button, the count back in, and going home from a pause.</summary>
+        private IEnumerator Pausing()
+        {
+            string fault = null;
+            Action<bool, string> need = (ok, what) => { if (!ok && fault == null) fault = what; };
+            StartPractice(false);
+            for (int i = 0; i < 80; i++) Advance(Tick);
+            int step = _run.StepNumber;
+            need(_hud.Press("pause") && _state == State.Paused, "the pause button did not pause");
+            for (int i = 0; i < 60; i++) Advance(Tick);
+            need(_run.StepNumber == step, "the run went on while paused");
+            yield return Picture("50-paused");
+            _backIn = 3f * CountEach;
+            Advance(Tick);
+            yield return Picture("51-count");
+            need(_hud.Press("pause") && _state == State.Paused && _backIn == 0f, "a second pause during the count did not work");
+            _backIn = 3f * CountEach;
+            for (int i = 0; i < 81; i++) { need(_run.StepNumber == step, "the run went on before the count was over"); if (i < 78) Advance(Tick); }
+            for (int i = 0; i < 20; i++) Advance(Tick);
+            need(_state == State.Running && _run.StepNumber > step, "the run did not go on after the count");
+            _hud.Press("pause");
+            need(_hud.Press("home") && _state == State.Title, "Home did not leave a paused run");
+            _report.AppendLine(fault == null ? "pause: stops at once, counts back in, and goes home" : "PROBLEM: " + fault);
+        }
+
+        /// <summary>Plays the whole first lesson the way a slow learner would, with a picture at every wait.</summary>
+        private IEnumerator Learning()
+        {
+            bool learned = Choices.Learned;
+            Prepare(5, false, new Lesson(_settings));
+            StartRunning();
+            int gate = -1, still = 0, last = 0, waits = 0;
+            bool steer = false;
+            for (int i = 0; i < 20000 && !_lessonDone && _run.End == RunEnd.None; i++)
+            {
+                still = _run.StepNumber == last ? still + 1 : 0;
+                last = _run.StepNumber;
+                if (still == 40 && !_lesson.Over)
+                {
+                    waits++;
+                    gate = _lesson.Number;
+                    yield return Picture("52-lesson-" + gate + "-" + _lesson.Next.Step);
+                    _swipes.Swipes.Add(_lesson.Next.Swipe);
+                }
+                Advance(Tick);
+                _swipes.Swipes.Clear();
+                if (steer || !_run.Gliding || _run.GlideTick < 60) continue;
+                steer = true;
+                yield return Picture("53-lesson-steer");
+            }
+            for (int i = 0; i < 20; i++) Advance(Tick);
+            yield return Picture("54-lesson-done");
+            bool good = _lessonDone && waits == _lesson.Gates.Count && Choices.Learned;
+            Prepare(5, false, new Lesson(_settings));
+            StartRunning();
+            bool skipped = _hud.Press("skip") && _lesson == null && _state == State.Running;
+            Choices.Learned = learned;
+            _report.AppendLine(!good ? "PROBLEM: the lesson stopped at move " + gate + " after " + waits + " waits: " + _run.End
+                : !skipped ? "PROBLEM: the lesson could not be skipped" : "lesson: waits for all " + waits + " moves, ends well, and can be skipped");
+        }
+
         private static bool SparkAhead(Run run, int mm)
         {
             Row row = run.Course[run.NextRowIndex];
@@ -784,6 +1011,8 @@ namespace Runner.Game
                         + Mathf.CeilToInt(text.preferredHeight) + " but have " + Mathf.FloorToInt(box.width) + "x"
                         + Mathf.FloorToInt(box.height) + ": " + text.text.Replace("\n", " / "));
             }
+            string crowded = _hud.Crowded();
+            if (crowded != null) _report.AppendLine("PROBLEM: " + name + ": one tap could mean two buttons: " + crowded);
             yield return new WaitForEndOfFrame();
 
             int w = Screen.width, h = Screen.height;
