@@ -80,6 +80,8 @@ namespace Runner.Game
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-motion") >= 0) { Motion(); File.WriteAllText(Path.Combine(_folder, "motion.txt"), _report.ToString()); Application.Quit(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-moves") >= 0) { yield return Moves(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-models") >= 0) { yield return CloseUps(); yield break; }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-cloud") >= 0) { yield return CloudShots(); yield break; }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-places") >= 0) { yield return PlaceShots(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-film") >= 0) { yield return Film(); yield break; }
 
             var normal = new Scene { Seed = 7 };
@@ -155,7 +157,9 @@ namespace Runner.Game
             _hud.RingWorth(3);
             yield return Picture("29-longest-pop");
 
-            yield return Flicker();
+            yield return Flicker(0);
+            yield return Flicker(1);
+            yield return Flicker(2);
             yield return Speed();
             yield return Hear();
             string button = _hud.TryButtons();
@@ -353,6 +357,71 @@ namespace Runner.Game
             Application.Quit();
         }
 
+        /// <summary>Runs on to a row of this danger, "early" seconds before it arrives.</summary>
+        private IEnumerator Ahead(string name, Scene scene, Func<Row, bool> wanted, float early)
+        {
+            for (int i = 0; i < 60000 && _run.End == RunEnd.None; i++)
+            {
+                Row row = _run.Course[_run.NextRowIndex];
+                if (!_run.Gliding && !row.Cleared && wanted(row) && (row.StartMm - _run.PositionMm) / (float)_run.SpeedMmPerSec <= early) { yield return Picture(name); yield break; }
+                MoveOn(scene);
+            }
+            _report.AppendLine("PROBLEM: never reached " + name);
+        }
+
+        /// <summary>With -places: every place, its own danger, and an attack from start to finish.</summary>
+        private IEnumerator PlaceShots()
+        {
+            var scene = new Scene { Seed = 23 };
+            Play(scene);
+            yield return Ahead("p-attack-0", scene, r => r.Attack, 2.0f);
+            yield return Ahead("p-attack-1", scene, r => r.Attack, 1.0f);
+            yield return Ahead("p-attack-strike", scene, r => r.Danger == Danger.Strike, 0.25f);
+            yield return Ahead("p-attack-low", scene, r => r.Danger == Danger.Gust && r.Hazards[0] == Hazard.Low, 0.6f);
+            yield return Ahead("p-attack-high", scene, r => r.Danger == Danger.Gust && r.Hazards[0] == Hazard.High, 0.6f);
+            for (int place = 1; place < Settings.Places; place++)
+            {
+                int now = place;
+                for (int i = 0; i < 20000 && (_settings.PlaceAt(_run.PositionMm) != now || _run.PositionMm % (_settings.WaveMetres * 1000L) < 100000 || _run.Gliding); i++) MoveOn(scene);
+                yield return Picture("p-place-" + place);
+                for (int view = 0; view < 3; view++)
+                {
+                    for (int i = 0; i < 100; i++) MoveOn(scene);
+                    yield return Picture("p-view-" + place + "-" + view);
+                }
+                Danger own = place == 1 ? Danger.Sail : place == 2 ? Danger.Cargo : Danger.Strike;
+                yield return Ahead("p-danger-" + place + "-early", scene, r => r.Danger == own && !r.Attack, 2.2f);
+                yield return Ahead("p-danger-" + place + "-late", scene, r => r.Danger == own && !r.Attack, 0.8f);
+                if (place == 1) { yield return Ahead("p-danger-1-low", scene, r => r.Danger == own && r.Hazards[0] == Hazard.Low, 0.7f); yield return Ahead("p-danger-1-high", scene, r => r.Danger == own && r.Hazards[0] == Hazard.High, 0.7f); }
+            }
+            File.WriteAllText(Path.Combine(_folder, "places.txt"), _report.ToString());
+            Application.Quit();
+        }
+
+        /// <summary>With -cloud: every place the cloud is seen, and each kind of ending as it unfolds.</summary>
+        private IEnumerator CloudShots()
+        {
+            var scene = new Scene { Seed = 11 };
+            Play(scene);
+            for (int i = 0; i < 20; i++) MoveOn(scene);
+            yield return Picture("c-start");
+            for (int i = 0; i < 20000 && !(_run.Gliding && _run.GlideTick > 150); i++) MoveOn(scene);
+            yield return Picture("c-glide");
+            for (int i = 0; i < 20000 && _run.Gliding; i++) MoveOn(scene);
+            foreach (RunEnd end in new[] { RunEnd.MissedTurn, RunEnd.Crashed, RunEnd.FellInGap })
+            {
+                Scene last = FindEnding(end);
+                Play(last);
+                for (int i = 0; i < 20000 && _run.End == RunEnd.None; i++) MoveOn(last);
+                for (int k = 0; k < (end == RunEnd.MissedTurn ? 5 : 1); k++)
+                {
+                    for (int i = 0; i < (end == RunEnd.MissedTurn ? 21 : 105); i++) Advance(Tick);
+                    yield return Picture("c-" + end + k);
+                }
+            }
+            Application.Quit();
+        }
+
         /// <summary>With -film: one picture every few steps, to judge movement. Title, swing round, run, glide, crash.</summary>
         private IEnumerator Film()
         {
@@ -376,14 +445,27 @@ namespace Runner.Game
         /// Two seconds of a fully charged bolt close to the camera, where it lights the most. Counts how much
         /// of the screen flashes more than three times in a second, as the web's accessibility rules define a flash:
         /// a rise and a fall of at least a tenth of full brightness. A quarter of the screen is the limit.
+        /// Or (1) plain running and (2) a whole attack of the cloud. There, larger areas are averaged: stones that rush
+        /// past a spot change it all the time without anything flashing.
         /// </summary>
-        private IEnumerator Flicker()
+        private IEnumerator Flicker(int what)
         {
-            const int across = 24, down = 48, frames = 120;
-            Prepare(5, true);
-            _state = State.Title;
-            _hud.ShowTitle("");
-            _runnerView.TitleCharge = 2f;
+            bool running = what > 0;
+            int across = running ? 6 : 24, down = running ? 12 : 48, fine = running ? 16 : 4;
+            int frames = running ? 360 : 120;
+            var scene = new Scene { Seed = 23 };
+            if (running)
+            {
+                Play(scene);
+                for (int i = 0; i < 9000 && (_run.UnderAttack != (what == 2) || _run.Gliding || _run.PositionMm < 1200000); i++) MoveOn(scene);
+            }
+            else
+            {
+                Prepare(5, true);
+                _state = State.Title;
+                _hud.ShowTitle("");
+                _runnerView.TitleCharge = 2f;
+            }
             var last = new float[across * down];        // brightness at the latest turning point
             var way = new int[across * down];
             var turns = new List<int>[across * down];
@@ -392,7 +474,7 @@ namespace Runner.Game
             var shot = new Texture2D(w, h, TextureFormat.RGB24, false);
             for (int f = 0; f < frames + 20; f++)
             {
-                Advance(Tick);
+                if (running) MoveOn(scene); else Advance(Tick);
                 yield return new WaitForEndOfFrame();
                 shot.ReadPixels(new Rect(0, 0, w, h), 0, 0);
                 Color32[] pixels = shot.GetPixels32();
@@ -400,10 +482,10 @@ namespace Runner.Game
                 {
                     float light = 0f;
                     int x0 = i % across * w / across, y0 = i / across * h / down;
-                    for (int k = 0; k < 16; k++)
+                    for (int k = 0; k < fine * fine; k++)
                     {
-                        Color c = ((Color)pixels[(y0 + k / 4 * h / down / 4) * w + x0 + k % 4 * w / across / 4]).linear;
-                        light += (0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b) / 16f;
+                        Color c = ((Color)pixels[(y0 + k / fine * h / down / fine) * w + x0 + k % fine * w / across / fine]).linear;
+                        light += (0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b) / (fine * fine);
                     }
                     if (f < 20) { last[i] = light; continue; }      // the light settles first
                     float change = light - last[i];
@@ -418,8 +500,8 @@ namespace Runner.Game
                 for (int k = 0; k + 6 < t.Count; k++)
                     if (t[k + 6] - t[k] <= 60) { flashing++; break; }     // seven turns: more than three pairs
             float part = flashing / (float)turns.Length;
-            _report.AppendLine(string.Format(CultureInfo.InvariantCulture, "flicker: {0:0.0}% of the screen flashes more than three times a second (limit 25%)", part * 100f));
-            if (part > 0.10f) _report.AppendLine("PROBLEM: too much of the screen flickers");
+            _report.AppendLine(string.Format(CultureInfo.InvariantCulture, "{1}: {0:0.0}% of the screen flashes more than three times a second (limit 25%)", part * 100f, what == 2 ? "flicker in an attack" : running ? "flicker while running" : "flicker"));
+            if (part > (running ? 0.20f : 0.10f)) _report.AppendLine("PROBLEM: too much of the screen flickers");
         }
 
         /// <summary>How much there is to draw, and how long the game's own work takes per frame, over a long run at top speed.</summary>
@@ -458,11 +540,11 @@ namespace Runner.Game
             }
             long grew = (GC.GetTotalMemory(false) - memory) / 1024;
             // Other courses put other scenery side by side, so look for the heaviest view on several.
-            for (ulong seed = 11; seed <= 16; seed++)
+            for (ulong seed = 11; seed <= 14; seed++)
             {
                 scene = new Scene { Seed = seed };
                 Play(scene);
-                for (int i = 0; i < 6000 && _run.End == RunEnd.None; i++)
+                for (int i = 0; i < 11000 && _run.End == RunEnd.None; i++)      // long enough for all four places
                 {
                     MoveOn(scene);
                     if (i % 60 == 0) CountView(ref mostThings, ref mostCorners);

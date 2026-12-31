@@ -47,6 +47,7 @@ namespace Runner.Game
 
         private readonly Shapes _shapes;
         private readonly PathMap _path;
+        private readonly Settings _settings;
         private readonly float _lane;
         private readonly float _width;
         private readonly Queue<Piece> _pieces = new Queue<Piece>();
@@ -56,6 +57,7 @@ namespace Runner.Game
         private readonly Effects _effects;
         private readonly Models _models;
         private readonly SceneryView _scenery;
+        public readonly DangerView Dangers;
         private float _sink = -1f;      // seconds since a landing stretch began to clear
 
         private Course _course;
@@ -70,7 +72,9 @@ namespace Runner.Game
             _effects = effects;
             _scenery = new SceneryView(shapes, path, effects);
             _path = path;
+            _settings = settings;
             _lane = settings.LaneWidthMm / 1000f;
+            Dangers = new DangerView(shapes, effects, _lane);
             _width = _lane * 3f;
         }
 
@@ -85,6 +89,7 @@ namespace Runner.Game
             _awake = title ? 0f : 1f;
             while (_pieces.Count > 0) _shapes.Return(_pieces.Dequeue().Box);
             _lamps.Clear();
+            Dangers.Clear();
             _sparks.Clear();
             RemoveRings();
             _sink = -1f;
@@ -93,7 +98,7 @@ namespace Runner.Game
             _nextRow = 0;
             _floorDone = -BehindMetres;
             _tile = 0;
-            _scenery.Begin(course, seed);
+            _scenery.Begin(course, seed, _settings);
             Show(0);
         }
 
@@ -122,6 +127,7 @@ namespace Runner.Game
             _scenery.Animate(time);
             DrawBest(runnerMetres);
             ShadeObstacles(runnerMetres);
+            Dangers.Animate(runnerMetres, time, dt);
             int lit = 0;
             foreach (Lamp lamp in _lamps)
             {
@@ -371,7 +377,7 @@ namespace Runner.Game
                     break;
                 default:
                     FloorTo(end);
-                    if (!row.Cleared) for (int slot = 0; slot < 3; slot++) Obstacle(row, slot);
+                    if (!row.Cleared) Obstacles(row);
                     break;
             }
         }
@@ -429,6 +435,25 @@ namespace Runner.Game
 
         private void Lip(double at) { Put(_models.Lip, at, 0f, 0f, Vector3.one, at); }
 
+        private void Obstacles(Row row)
+        {
+            double start = row.StartMm / 1000.0, end = row.EndMm / 1000.0, middle = (start + end) / 2;
+            float yaw;
+            Vector3 at = _path.At(middle, 0f, true, out yaw);
+            if (row.Danger == Danger.Strike || row.Danger == Danger.Gust) { Dangers.AddBlow(row, at, yaw); return; }
+            if (row.Danger == Danger.Sail)
+            {
+                bool low = row.Hazards[0] == Hazard.Low;
+                int side = row.Index % 2 * 2 - 1;
+                float edge = side * (_width / 2f + 0.75f);
+                Put(_models.SailPost, middle, edge, 0f, Vector3.one, end, row);
+                GameObject arm = Put(low ? _models.SailLow : _models.SailHigh, middle, edge, low ? 0.50f : 2.02f, Vector3.one, end, row, side > 0 ? 180f : 0f);
+                Dangers.AddSail(row, arm.transform, yaw + (side > 0 ? 180f : 0f), -1);
+                return;
+            }
+            for (int slot = 0; slot < 3; slot++) Obstacle(row, slot);
+        }
+
         private void Obstacle(Row row, int slot)
         {
             Hazard hazard = row.Hazards[slot];
@@ -444,7 +469,15 @@ namespace Runner.Game
             {
                 case Hazard.Low: Put(_models.Low, middle, side, 0f, new Vector3(1f, 1f, seen / 0.8f), end, row, 0f, hazard); break;
                 case Hazard.High: Put(_models.High, middle, side, 0f, new Vector3(1f, 1f, seen / 0.8f), end, row, 0f, hazard); break;
-                case Hazard.Block: Put(_models.Block, middle, side, 0f, new Vector3(1.03f, 1f, seen), end, row, 0f, hazard); break;
+                case Hazard.Block:
+                    if (row.Danger == Danger.Cargo)
+                    {
+                        float yaw;
+                        _path.At(middle, side, true, out yaw);
+                        Dangers.AddCargo(row, Put(_models.Cargo, middle, side, 0f, new Vector3(1f, 1f, seen), end, row, 0f, hazard).transform, yaw, slot);
+                        break;
+                    }
+                    Put(_models.Block, middle, side, 0f, new Vector3(1.03f, 1f, seen), end, row, 0f, hazard); break;
             }
         }
 

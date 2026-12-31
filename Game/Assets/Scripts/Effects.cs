@@ -150,6 +150,13 @@ namespace Runner.Game
 
         public void Streak(Vector3 a, Vector3 b, float width, Color color) { Add(a, b, width, color, 2); }
 
+        /// <summary>A streak that is meant to be joined to others: it fades into its neighbours instead of ending in a point.</summary>
+        public void Join(Vector3 a, Vector3 b, float width, Color color)
+        {
+            Vector3 more = (b - a) * 0.5f;
+            Add(a - more, b + more, width, color, 2);
+        }
+
         /// <summary>A loose bit that flies off and fades. Colour alpha 0 = light, 1 = smoke.</summary>
         public void Throw(Vector3 at, Vector3 speed, float life, float size, Color color, float fall = 0f, float grow = 0f, bool streak = false)
         {

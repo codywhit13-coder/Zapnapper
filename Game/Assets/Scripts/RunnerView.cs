@@ -125,6 +125,7 @@ namespace Runner.Game
             _lateTurnOffset = Vector3.zero;
             _glide = _roll = _wobble = _low = _endTime = 0f;
             _cloud.Begin();
+            _bolt.Swallowed = 0f;
             _figure.Begin();
             _bolt.transform.SetParent(_figure.Hand, false);
             Hold(0f);
@@ -188,6 +189,8 @@ namespace Runner.Game
             float t = run.StepsPastEdge / 60f;
             return 12f * t * t;
         }
+
+        public Vector3 CloudAt { get { return _cloud.Centre; } }
 
         /// <summary>The thief catches a breath while the cloud looms behind.</summary>
         public void DrawTitle(float dt)
@@ -469,16 +472,18 @@ namespace Runner.Game
                 if (act == HeroView.Act.Sit) DizzyStars(head, t);
             }
 
-            // Bolt floats up; the cloud swoops over, collects it and drifts off, pleased with itself.
+            // Bolt floats up; the cloud swoops over, swallows it and drifts off, pleased with itself.
             float rise = Mathf.SmoothStep(0f, 1f, t / 0.7f);
             Vector3 meet = _place + Vector3.up * 3.2f;
             meet.y = Mathf.Max(meet.y, 3.2f);
             Vector3 away = Vector3.up * (Mathf.SmoothStep(0f, 1f, (t - 0.9f) / 1.2f) * 0.5f);
-            _cloud.Snatch(meet + Vector3.up * 0.7f + away, _camera.transform.localPosition, dt);
-            _bolt.transform.localPosition = Vector3.Lerp(_place + Vector3.up * 1.2f, _cloud.Grip, rise);
+            float fed = Mathf.SmoothStep(0f, 1f, (t - 0.62f) / 0.33f);
+            _cloud.Snatch(meet + Vector3.up * 0.7f + away, _camera.transform.localPosition, fed, dt);
+            _bolt.transform.localPosition = Vector3.Lerp(_place + Vector3.up * 1.2f, _cloud.Mouth, rise);
             _bolt.transform.localRotation = Quaternion.LookRotation(_bolt.transform.localPosition - _camera.transform.localPosition) * Quaternion.Euler(0f, 0f, Choices.Calm ? 0f : Mathf.Sin(t * 14f) * 14f * Mathf.Clamp01(2f - t));
+            _bolt.Swallowed = fed;
             _bolt.Animate(0.7f, rise, dt, Choices.Calm);
-            BoltLight(0.5f);
+            if (fed < 1f) BoltLight(0.5f * (1f - fed));
 
             // The camera keeps still, apart from the bump.
             _shake = Mathf.MoveTowards(_shake, 0f, dt * 2.8f);

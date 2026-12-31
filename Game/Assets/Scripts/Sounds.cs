@@ -92,7 +92,7 @@ namespace Runner.Game
         public string Fault()
         {
             foreach (string name in new[] { "step1", "step2", "lane", "jump", "land", "slide", "spark", "near", "perfect", "full", "glide", "ring", "stumble",
-                "grumble", "crash", "fall", "snatch", "gloat", "best", "click", "start", "hum", "wind" })
+                "grumble", "crash", "fall", "snatch", "gloat", "best", "click", "start", "hum", "wind", "thunder" })
                 if (!_clips.ContainsKey(name)) return "sound is missing: " + name;
             foreach (AudioSource layer in _layers)
             {

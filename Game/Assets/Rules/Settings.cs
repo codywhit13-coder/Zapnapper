@@ -13,7 +13,7 @@ namespace Runner.Rules
         public const int StepsPerSecond = 60;
 
         /// <summary>Raise this whenever rule code changes in a way that alters scores.</summary>
-        public const int RulesVersion = 3;
+        public const int RulesVersion = 5;
 
         public readonly string GameName;
         public readonly string BundleId;
@@ -65,6 +65,14 @@ namespace Runner.Rules
         public readonly int WaveSwingPercent;
         public readonly int RestLaneEmptyPercent;
         public readonly int RestSpacingPercent;
+
+        public readonly int AttackMetres;
+        public readonly int AttackWarnMs;
+        public readonly int AttackGustPercent;
+        public readonly int AttackSecondLaneStartPercent;
+        public readonly int AttackSecondLaneTopPercent;
+        public readonly int AttackCharge;
+        public readonly int PlaceDangerPercent;
 
         public readonly int FullCharge;
         public readonly int SparkCharge;
@@ -170,6 +178,14 @@ namespace Runner.Rules
             RestLaneEmptyPercent = Number("RestLaneEmptyPercent", 0, 100);
             RestSpacingPercent = Number("RestSpacingPercent", 100, 1000);
 
+            AttackMetres = Number("AttackMetres", 0, WaveMetres - RestMetres - 1);
+            AttackWarnMs = Number("AttackWarnMs", 1000, 10000);
+            AttackGustPercent = Number("AttackGustPercent", 0, 100);
+            AttackSecondLaneStartPercent = Number("AttackSecondLaneStartPercent", 0, 100);
+            AttackSecondLaneTopPercent = Number("AttackSecondLaneTopPercent", 0, 100);
+            AttackCharge = Number("AttackCharge", 0, 100000);
+            PlaceDangerPercent = Number("PlaceDangerPercent", 0, 100);
+
             FullCharge = Number("FullCharge", 1, 100000);
             SparkCharge = Number("SparkCharge", 0, 100000);
             NearMissCharge = Number("NearMissCharge", 0, 100000);
@@ -249,6 +265,19 @@ namespace Runner.Rules
         {
             return mm % ((long)WaveMetres * 1000) >= (long)(WaveMetres - RestMetres) * 1000;
         }
+
+        /// <summary>True at the peak of a wave, where the cloud attacks. The rest follows straight after.</summary>
+        public bool AttackAt(long mm)
+        {
+            long into = mm % ((long)WaveMetres * 1000), end = (long)(WaveMetres - RestMetres) * 1000;
+            return into < end && into >= end - (long)AttackMetres * 1000;
+        }
+
+        /// <summary>How many places there are. After the last comes the first again.</summary>
+        public const int Places = 4;
+
+        /// <summary>Every wave is another place: 0 lantern cliffs, 1 windmills, 2 the wreck, 3 the heart of the storm.</summary>
+        public int PlaceAt(long mm) { return mm <= 0 ? 0 : (int)(mm / ((long)WaveMetres * 1000) % Places); }
 
         /// <summary>How much emptier than usual lanes are here: positive as a wave begins, negative at its peak.</summary>
         public int WaveShift(long mm)

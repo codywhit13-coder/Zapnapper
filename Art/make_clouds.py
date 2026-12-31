@@ -56,7 +56,7 @@ def step(a, b, x):
 
 # ------------------------------------------------------------- the vapour
 @njit(parallel=True, fastmath=True, cache=True)
-def fill(nx, ny, nz, low, size, puffs, holes, lights, face, base, veil, teeth, warp, w0, fine, heads):
+def fill(nx, ny, nz, low, size, puffs, holes, lights, face, base, veil, teeth, warp, w0, fine, heads, wild):
     """How thick the vapour is, and where it burns. puffs, holes, lights: x y z, three sizes, tilt, weight."""
     thick = np.zeros((ny, nx, nz), np.float32); burn = np.zeros((ny, nx, nz), np.float32)
     for j in prange(ny):
@@ -80,6 +80,7 @@ def fill(nx, ny, nz, low, size, puffs, holes, lights, face, base, veil, teeth, w
                 # The face is hollowed out of it, raggedly.
                 f = at(fine, x * .55, y * .55, z * .55)
                 saw = abs(((x + .03 * f) * 2.6 + 50.25) % 1.0 * 2 - 1) - .5          # the mouth is a jagged tear
+                saw = saw * (1 - wild) + wild * min(.75, max(-.75, .34 * at(fine, x * .27 + .81, .35, .15) + .24 * at(fine, x * .62 + .1, .5, .3)))    # torn at random, not cut like teeth
                 for m in range(len(holes)):
                     p = holes[m]; c, n = np.cos(p[6]), np.sin(p[6]); jag = teeth * saw if m == 2 else 0.0
                     a, b = x - p[0] + .05 * wx + .03 * f, y - p[1] - p[8] * (x - p[0]) ** 2 + .05 * wy + .03 * f + jag
@@ -94,7 +95,7 @@ def fill(nx, ny, nz, low, size, puffs, holes, lights, face, base, veil, teeth, w
                     p = lights[m]; c, n = np.cos(p[6]), np.sin(p[6]); jag = teeth * saw if m == 2 else 0.0
                     a, b = x - p[0] + .02 * wx, y - p[1] - p[8] * (x - p[0]) ** 2 + .02 * wy + jag
                     r = np.sqrt(((a * c + b * n) / p[3]) ** 2 + ((b * c - a * n) / p[4]) ** 2 + ((z - p[2]) / p[5]) ** 2)
-                    burn[j, i, k] += p[7] * (1 - step(.35, 1.0, r)) * max(0.15, 1 + .30 * f)
+                    burn[j, i, k] += p[7] * (1 - step(.35, 1.0, r)) * max(0.15, 1 + .30 * f + wild * (.35 * at(fine, x * .30, y * .16 + .4, .7) - .10))
     return thick, burn
 
 @njit(parallel=True, fastmath=True, cache=True)
@@ -176,10 +177,10 @@ def own(thick, sources, sigma, size):
                     out[j, i, k] += s[3] * soak(t * r / m * sigma) / (.05 + (r * size) ** 2)
     return out
 
-def bake(name, wide, tall, scale, low, high, puffs, holes, lights, teeth, face, base, veil, density=26.0):
+def bake(name, wide, tall, scale, low, high, puffs, holes, lights, teeth, face, base, veil, density=26.0, wild=0.0):
     began = time.time(); size = (high[0] - low[0]) / wide; nz = int((high[2] - low[2]) / size)
     f = lambda a: np.array(a, np.float32).reshape(-1, 9)
-    thick, burn = fill(wide, tall, nz, np.array(low, np.float32), size, f(puffs), f(holes), f(lights), face, base, veil, teeth, WARP[..., 0], WARP[..., 1], FINE, HEADS)
+    thick, burn = fill(wide, tall, nz, np.array(low, np.float32), size, f(puffs), f(holes), f(lights), face, base, veil, teeth, WARP[..., 0], WARP[..., 1], FINE, HEADS, wild)
     sigma = density * size
     share, solid, core = seen(thick, burn, sigma)
     light = [lit(thick, share, a, b, sigma) for a, b in ((1, True), (1, False), (0, True), (2, True), (2, False))]
@@ -224,11 +225,12 @@ def front(wide, tall, scale):
 def P(x, y, z, a, b, c, tilt=0.0, w=1.0, bend=0.0): return (x, y, z, a, b, c, tilt, w, bend)
 
 def pile(seed, extra):
-    """A broad thundercloud: low and wide, with towers behind."""
-    d = np.random.default_rng(seed); p = [P(0, -.15, .45, 2.2, 1.30, 1.0, 0, 1.1), P(-1.1, .75, .7, 1.1, .85, .8, 0, .8), P(1.0, .85, .7, 1.15, .95, .8, 0, .8), P(.05, 1.15, .9, .95, .8, .7, 0, .75), P(0, .85, .1, .75, .6, .7, 0, .7),
-        P(-1.95, -.25, .4, .95, .75, .75, 0, .95), P(2.0, -.2, .4, .95, .8, .75, 0, .95), P(0, -.75, .1, 1.35, .75, .8, 0, .9)]
-    for i in range(16):
-        a = d.uniform(.05, np.pi - .05); r = d.uniform(.8, 1.05); p.append(P(np.cos(a) * 2.15 * r, np.sin(a) * 1.45 * r - .15, d.uniform(-.1, .8), *(d.uniform(.38, .62),) * 3, 0, .55))
+    """A thunderhead: a wide dark shelf with towers piling up behind it, taller on one side, trailing rain."""
+    d = np.random.default_rng(seed); p = [P(0, -.15, .45, 2.2, 1.20, 1.0, 0, 1.1), P(-1.35, .55, .7, 1.1, .80, .8, 0, .8), P(1.05, 1.05, .8, 1.0, 1.10, .8, 0, .85), P(.75, 1.95, .95, .72, .75, .65, 0, .75), P(-.45, 1.25, .95, .80, .80, .7, 0, .7),
+        P(0, .80, .1, .75, .55, .7, 0, .7), P(-2.35, -.45, .5, 1.05, .60, .75, 0, .95), P(2.4, -.40, .5, 1.05, .65, .75, 0, .95), P(-3.1, -.75, .6, .6, .32, .5, 0, .8), P(3.15, -.70, .6, .6, .36, .5, 0, .8),
+        P(0, -1.05, .25, 2.7, .62, .85, 0, .95), P(0, -1.95, .35, 2.3, .80, .7, 0, .95)]
+    for i in range(18):
+        a = d.uniform(.10, np.pi - .10); r = d.uniform(.8, 1.05); p.append(P(np.cos(a) * 2.5 * r, np.sin(a) * 1.45 * r - .15 + .35 * max(0, np.cos(a)) * np.sin(a), d.uniform(-.1, .8), *(d.uniform(.34, .60),) * 3, 0, .55))
     return p + extra
 
 def angry():
@@ -236,18 +238,18 @@ def angry():
     cheek = [P(s * 1.18, -.34, -.40, .50, .42, .42, 0, .55) for s in (-1, 1)] + [P(0, -1.16, -.35, 1.0, .30, .45, 0, .66), P(0, -.14, -.50, .42, .26, .36, 0, .45)]
     holes = [P(s * .72, .26, -.95, .58, .25, .66, s * .42, 1.45) for s in (-1, 1)] + [P(0, -.62, -.95, 1.04, .25, .70, 0, 1.45, -.20)]
     fire = [P(s * .72, .24, -.50, .47, .145, .13, s * .42, 1.0) for s in (-1, 1)] + [P(0, -.62, -.46, 1.02, .175, .12, 0, .62, -.20)]
-    return pile(3, brow + cheek), holes, fire, .30
+    return pile(3, brow + cheek), holes, fire, .24
 
 def smug():
     brow = [P(s * .74, .80, -.55, .72, .28, .46, s * -.10, .80) for s in (-1, 1)] + [P(0, .34, -.45, .30, .34, .36, 0, .42)]
-    cheek = [P(s * 1.24, -.10, -.55, .48, .42, .42, 0, .75) for s in (-1, 1)] + [P(0, -1.30, -.35, 1.0, .30, .45, 0, .66), P(0, -.12, -.50, .42, .24, .36, 0, .45)]
-    holes = [P(s * .72, .32, -.95, .54, .24, .66, s * .16, 1.45, -.38) for s in (-1, 1)] + [P(0, -.84, -.95, 1.10, .32, .70, 0, 1.45, .36)]
-    fire = [P(s * .72, .31, -.50, .43, .13, .13, s * .16, 1.0, -.38) for s in (-1, 1)] + [P(0, -.84, -.46, 1.00, .22, .12, 0, .62, .36)]
-    return pile(3, brow + cheek), holes, fire, .20
+    cheek = [P(s * 1.24, -.10, -.50, .44, .36, .40, 0, .62) for s in (-1, 1)] + [P(0, -1.28, -.30, 1.1, .26, .45, 0, .55), P(0, -.12, -.50, .42, .24, .36, 0, .45)]
+    holes = [P(s * .72, .32, -.95, .54, .24, .66, s * .16, 1.45, -.38) for s in (-1, 1)] + [P(.04, -.80, -.95, 1.12, .27, .70, .07, 1.45, .34)]
+    fire = [P(s * .72, .31, -.50, .43, .13, .13, s * .16, 1.0, -.38) for s in (-1, 1)] + [P(.04, -.80, -.46, 1.04, .15, .12, .07, .62, .34)]
+    return pile(3, brow + cheek), holes, fire, .11
 
 if __name__ == '__main__':
     only = sys.argv[1:]; scale = .5 if 'draft' in only else 1.0; only = [a for a in only if a != 'draft']; start = time.time()
     for name, mood in (('Angry', angry), ('Smug', smug)):
-        if not only or name in only: bake(name, int(1024 * scale), int(768 * scale), scale, (-3.2, -2.3, -1.5), (3.2, 2.5, 1.9), *mood(), face=1.0, base=-1.45, veil=.50)
+        if not only or name in only: bake(name, int(1344 * scale), int(1008 * scale), scale, (-3.8, -2.9, -1.5), (3.8, 2.8, 1.9), *mood(), face=.85, base=-1.35, veil=.62, wild=1.0)
     if not only or 'Front' in only: front(int(2048 * scale), int(512 * scale), scale)
     print('%.0f seconds' % (time.time() - start))

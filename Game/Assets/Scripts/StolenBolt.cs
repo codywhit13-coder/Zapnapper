@@ -27,6 +27,9 @@ namespace Runner.Game
         private readonly Vector3[] _arc = new Vector3[ArcPoints];
         private readonly System.Random _dice = new System.Random(9);
         private Material _glow;
+
+        /// <summary>1 = gone down the cloud's throat: only its light is left.</summary>
+        public float Swallowed { get; set; }
         private float _time, _jolt, _spark, _smoke;
         private float[] _arcLeft;
 
@@ -78,18 +81,20 @@ namespace Runner.Game
             _line.SetPositions(_now);
             float extra = Mathf.Clamp01(charge - 1f);       // held on to past full
             _line.widthMultiplier = Mathf.Lerp(0.26f, 0.40f, charge) * (1f + 0.3f * extra);
-            _glow.SetFloat("_Power", power);
-            transform.localScale = Vector3.one * Mathf.Lerp(0.86f, 1.12f, charge) * (1f + 0.16f * extra);
+            _line.widthMultiplier *= 1f - Swallowed;
+            _line.enabled = Swallowed < 1f;
+            _glow.SetFloat("_Power", power * (1f - 0.6f * Swallowed));
+            transform.localScale = (1f - 0.9f * Swallowed) * Vector3.one * Mathf.Lerp(0.86f, 1.12f, charge) * (1f + 0.16f * extra);
 
             for (int i = 0; i < _arcs.Length; i++)
             {
                 _arcLeft[i] -= dt;
-                if (_arcLeft[i] <= 0f) _arcs[i].enabled = false;
+                if (_arcLeft[i] <= 0f || Swallowed > 0.5f) _arcs[i].enabled = false;
             }
 
             // Small, smooth flicker. The light covers a good part of the screen, so it must never strobe.
             float flicker = (Mathf.PerlinNoise(_time * (calm ? 1.5f : 9f), 0.3f) - 0.5f) * (calm ? 0.06f : 0.26f);
-            _light.intensity = _brightness * power * (1f + flicker);
+            _light.intensity = _brightness * power * (1f - 0.45f * Swallowed) * (1f + flicker);
             _light.range = _reach * Mathf.Lerp(0.8f, 1f, charge) * (1f + flicker * 0.3f);
         }
 

@@ -31,6 +31,7 @@ public static class RulesTests
         Test("Lane change, jump and slide take the times you asked for", MoveTimes);
         Test("An early jump swipe still counts, a very early one does not", EarlyJump);
         Test("An early slide swipe still counts", EarlySlide);
+        Test("A jump cannot be steered; a swipe just before landing counts on landing; a glide still steers", NoSteeringInJumps);
         Test("Late jump off an edge works for 0.1 s and no longer", LateJump);
         Test("Turn swipe: early, on time and late all count; none = fall", Turns);
         Test("Head-on hit ends the run", HeadOn);
@@ -38,6 +39,8 @@ public static class RulesTests
         Test("A second stumble after 8 s is forgiven", StumbleExpires);
         Test("Sparks add 2, storm sparks 6, a big one 40, near misses 8, perfect turns 10, up to 200", ChargeAmounts);
         Test("A stumble spills what is above a full bolt, and nothing else", Spills);
+        Test("The cloud attacks at the peak of every wave: time to see it, always a way through, 30 charge for no stumble", Attacks);
+        Test("Every wave is a new place, and each place has its own danger", Places);
         Test("Every wave builds up and ends in a real rest", Waves);
         Test("A last-moment dodge is a near miss, an early one is not", NearMisses);
         Test("Wiggling beside an obstacle or sliding twice earns nothing", NoFarming);
@@ -181,6 +184,42 @@ public static class RulesTests
         for (int early = 1; early <= 9; early++) Check(SwipeWhileInAir(Swipe.Down, early), "lost a swipe " + early + " steps early");
     }
 
+    private static void NoSteeringInJumps()
+    {
+        for (int left = 1; left < S.JumpSteps; left++)
+        {
+            var run = new Run(1, S);
+            run.Input(Swipe.Up);
+            Coast(run, S.JumpSteps - left);
+            run.Input(Swipe.Right);
+            while (run.InAir)
+            {
+                run.Step();
+                Check(run.SideMm == 0, "moved sideways in the air, " + left + " steps before landing");
+            }
+            Coast(run, 12);
+            Check(run.TargetLane == (left <= S.EarlySwipeSteps ? 1 : 0), "swipe " + left + " steps before landing: lane " + run.TargetLane);
+        }
+
+        // A lane change begun on the ground finishes, but goes no further.
+        var hop = new Run(1, S);
+        hop.Input(Swipe.Left);
+        hop.Step();
+        hop.Input(Swipe.Up);
+        hop.Step();
+        hop.Input(Swipe.Right);
+        Coast(hop, 15);
+        Check(hop.InAir && hop.SideMm == -S.LaneWidthMm, "a lane change begun on the ground did not finish: " + hop.SideMm);
+
+        Settings quick = QuickCharge();
+        var glide = new Run(3, quick);
+        PlayUntil(glide, new Pilot(glide, quick, 0, 0), delegate { return glide.Gliding; });
+        int lane = glide.TargetLane;
+        glide.Input(lane == 1 ? Swipe.Left : Swipe.Right);
+        glide.Step();
+        Check(glide.TargetLane != lane, "a glide must still steer");
+    }
+
     private static void LateJump()
     {
         for (int late = 0; late <= 7; late++)
@@ -302,6 +341,7 @@ public static class RulesTests
                 else if ((e & StepEvents.SparkTaken) != 0) { gain += 2; sparks++; }
                 if ((e & StepEvents.NearMiss) != 0) { gain += 8; near++; }
                 if ((e & StepEvents.PerfectTurn) != 0) { gain += 10; turns++; }
+                if ((e & StepEvents.AttackSurvived) != 0) gain += 30;
                 int expected = Math.Min(200, before + gain);
                 if ((e & StepEvents.ChargeSpilled) != 0) expected = 100;
                 Check(run.Charge == expected, "charge went from " + before + " to " + run.Charge + ", expected +" + gain);
@@ -692,6 +732,98 @@ public static class RulesTests
         Check(spilled > 10 && kept > 10, "too few to test: " + spilled + " spilled, " + kept + " kept");
     }
 
+    private static void Attacks()
+    {
+        int attacks = 0, blows = 0, gusts = 0, lows = 0;
+        for (ulong seed = 1; seed <= 100; seed++)
+        {
+            var course = new Course(seed, S);
+            int here = 0, wave = 0, open = -1;
+            for (int i = 1; course[i].StartMm < 8000000; i++)
+            {
+                Row row = course[i];
+                string where = " (seed " + seed + ", " + row.StartMm / 1000 + " m)";
+                Check(!row.Attack || S.AttackAt(row.StartMm) && row.Kind == RowKind.Obstacles && row.SparksMm.Length == 0, "an attack in the wrong place" + where);
+                Check(row.Attack || row.Kind != RowKind.Obstacles || !S.AttackAt(row.StartMm), "an obstacle in the middle of an attack" + where);
+                Check(row.Kind != RowKind.Corner || !S.AttackAt(row.StartMm), "a corner in an attack" + where);
+                if (!row.Attack) continue;
+                int now = (int)(row.StartMm / 1000 / S.WaveMetres);
+                if (now != wave || here == 0)
+                {
+                    Check(here == 0 || here >= 4, "only " + here + " blows" + where);
+                    wave = now; here = 0; attacks++; open = -1;
+                    Row before = course[i - 1];
+                    if (before.Kind != RowKind.Corner)
+                        Check((row.StartMm - before.EndMm) * 1000 / S.SpeedAt(row.StartMm) >= S.AttackWarnMs - 10, "no warning before an attack" + where);
+                }
+                here++; blows++;
+                int blocked = 0, safe = 0;
+                for (int slot = 0; slot < 3; slot++) { if (row.Hazards[slot] == Hazard.Block) blocked++; if (row.Hazards[slot] == Hazard.None) safe |= 1 << slot; }
+                if (row.Danger == Danger.Gust)
+                {
+                    gusts++;
+                    if (row.Hazards[0] == Hazard.Low) lows++;
+                    Check(blocked == 0 && safe == 0 && row.Hazards[0] == row.Hazards[1] && row.Hazards[1] == row.Hazards[2], "a wall with a hole in it" + where);
+                    continue;
+                }
+                Check(row.Danger == Danger.Strike && (blocked == 1 || blocked == 2) && safe != 0, "a strike without a way through" + where);
+                // From any lane that was safe, one lane change is enough.
+                if (open > 0) Check(((open | open << 1 | open >> 1) & safe) != 0, "too far to a safe lane" + where);
+                open = safe;
+            }
+        }
+        Check(attacks >= 900 && blows > attacks * 4 && gusts > blows / 4 && lows > gusts / 3 && lows < gusts * 2 / 3, attacks + " attacks, " + blows + " blows, " + gusts + " walls, " + lows + " low");
+
+        int survived = 0, spoiled = 0;
+        for (ulong seed = 1; seed <= 60; seed++)
+        {
+            var run = new Run(seed, S);
+            var pilot = new Pilot(run, S, seed % 2 == 0 ? 0 : 9, seed);
+            bool under = false, clean = false;
+            while (run.Metres < 3000 && run.End == RunEnd.None)
+            {
+                pilot.Think();
+                int before = run.Charge;
+                run.Step();
+                StepEvents e = run.Events;
+                if ((e & StepEvents.AttackStarted) != 0) { Check(!under && run.UnderAttack, "attacked twice"); under = clean = true; }
+                if ((e & (StepEvents.Stumbled | StepEvents.GlideStarted)) != 0) clean = false;
+                if (under && !run.UnderAttack)
+                {
+                    under = false;
+                    Check(((e & StepEvents.AttackSurvived) != 0) == clean, "wrong verdict after an attack");
+                    if (clean) { survived++; Check(run.Charge >= Math.Min(200, before + 30), "no reward for coming through"); } else spoiled++;
+                }
+                else Check((e & StepEvents.AttackSurvived) == 0, "a reward without an attack");
+            }
+        }
+        Check(survived > 30 && spoiled > 5, survived + " attacks survived, " + spoiled + " not");
+    }
+
+    private static void Places()
+    {
+        Check(S.PlaceAt(0) == 0 && S.PlaceAt(799999) == 0 && S.PlaceAt(800000) == 1 && S.PlaceAt(1600000) == 2 && S.PlaceAt(2400000) == 3 && S.PlaceAt(3200000) == 0, "places change at the wrong distance");
+        var own = new[] { Danger.Usual, Danger.Sail, Danger.Cargo, Danger.Strike };
+        var seen = new int[Settings.Places]; var rows = new int[Settings.Places];
+        for (ulong seed = 1; seed <= 100; seed++)
+        {
+            var course = new Course(seed, S);
+            for (int i = 0; course[i].StartMm < 6400000; i++)
+            {
+                Row row = course[i];
+                if (row.Kind != RowKind.Obstacles || row.Attack) { Check(row.Attack || row.Danger == Danger.Usual, "a gap or corner with a danger"); continue; }
+                int place = S.PlaceAt(row.StartMm);
+                rows[place]++;
+                if (row.Danger == Danger.Usual) continue;
+                Check(row.Danger == own[place], row.Danger + " in place " + place);
+                seen[place]++;
+                if (row.Danger != Danger.Sail) Check(row.Hazards[0] == Hazard.Block || row.Hazards[1] == Hazard.Block || row.Hazards[2] == Hazard.Block, "a danger that blocks nothing");
+                else Check(row.Hazards[0] == row.Hazards[1] && row.Hazards[1] == row.Hazards[2] && row.Hazards[0] != Hazard.Block && row.Hazards[0] != Hazard.None, "a sail that cannot be passed");
+            }
+        }
+        for (int place = 1; place < Settings.Places; place++) Check(seen[place] * 100 / rows[place] >= 15, "place " + place + " shows its danger in only " + seen[place] + " of " + rows[place] + " rows");
+    }
+
     private static void Waves()
     {
         const int wave = 800, rest = 110;
@@ -707,7 +839,7 @@ public static class RulesTests
                 bool calm = into >= wave - rest;
                 Check(calm == S.RestAt(row.StartMm), "the rest is in the wrong place");
                 Check(!calm || row.Kind != RowKind.Gap, "a gap in a rest");
-                if (row.Kind != RowKind.Obstacles) continue;
+                if (row.Kind != RowKind.Obstacles || row.Danger != Danger.Usual) continue;
                 int part = calm ? 2 : into < (wave - rest) / 2 ? 0 : 1;
                 rows[part]++;
                 bool free = false;

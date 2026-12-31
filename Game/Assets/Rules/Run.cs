@@ -32,7 +32,11 @@ namespace Runner.Rules
         /// <summary>Held on long enough for the next glide's rings to be worth more.</summary>
         RingsRaised = 131072,
         /// <summary>A stumble cost everything above a full bolt.</summary>
-        ChargeSpilled = 262144
+        ChargeSpilled = 262144,
+        /// <summary>The cloud is on its way to attack.</summary>
+        AttackStarted = 524288,
+        /// <summary>Came through a whole attack without a stumble.</summary>
+        AttackSurvived = 1048576
     }
 
     public struct RecordedSwipe
@@ -60,6 +64,9 @@ namespace Runner.Rules
         private int _jumpMemory;
         private int _slideMemory;
         private int _turnMemory;
+        private int _laneMemory;        // a sideways swipe made just before landing
+        private int _laneMemoryWay;
+        private bool _attackClean;      // no stumble, and no flying off, since the attack began
         private int _stepsPastEdge;
         private int _forgivenGap = -1;
         private int _rowCursor;         // first row not yet fully behind us
@@ -84,6 +91,8 @@ namespace Runner.Rules
 
         /// <summary>From Settings.FullCharge on, the next jump becomes a glide. It can go on up to Settings.TripleRingsAt.</summary>
         public int Charge { get; private set; }
+        /// <summary>From the moment the cloud sets out to attack until its last blow has passed.</summary>
+        public bool UnderAttack { get; private set; }
         /// <summary>How many times the usual metres the rings would be worth if the glide began now.</summary>
         public int RingWorth { get { return Charge >= _s.TripleRingsAt ? 3 : Charge >= _s.DoubleRingsAt ? 2 : 1; } }
         public int BonusMetres { get; private set; }
@@ -149,6 +158,7 @@ namespace Runner.Rules
             MoveSideways();
             bool landed = AdvanceJumpAndSlide();
             SkipPassedRows();
+            WatchAttack();
 
             CheckCorner();
             CheckGap(landed);
@@ -161,6 +171,7 @@ namespace Runner.Rules
             if (_jumpMemory > 0) _jumpMemory--;
             if (_slideMemory > 0) _slideMemory--;
             if (_turnMemory > 0) _turnMemory--;
+            if (_laneMemory > 0) _laneMemory--;
         }
 
         // ---------------------------------------------------------- swipes
@@ -203,6 +214,19 @@ namespace Runner.Rules
             // Too early for the corner: move a lane as usual, but remember it as a turn too.
             if (matches) _turnMemory = _s.EarlySwipeSteps;
 
+            // No steering in a jump. A swipe just before landing counts on landing.
+            if (InAir && !Gliding)
+            {
+                _laneMemory = _s.EarlySwipeSteps;
+                _laneMemoryWay = direction;
+                return;
+            }
+            ChangeLane(direction);
+        }
+
+        private void ChangeLane(int direction)
+        {
+            _laneMemory = 0;
             int lane = TargetLane + direction;
             if (lane < -1 || lane > 1)
             {
@@ -233,6 +257,7 @@ namespace Runner.Rules
                 _jumpTick = 0;
                 return;
             }
+            _attackClean = false;
             int worth = RingWorth;
             Charge = 0;
             _glideTick = 0;
@@ -252,6 +277,7 @@ namespace Runner.Rules
         private void AcceptTurn()
         {
             _turnMemory = 0;
+            _laneMemory = 0;
             TurnReady = true;
             Events |= StepEvents.TurnAccepted;
         }
@@ -259,6 +285,7 @@ namespace Runner.Rules
         private void UseRememberedSwipes()
         {
             if (End != RunEnd.None || InAir) return;
+            if (_laneMemory > 0) ChangeLane(_laneMemoryWay);
             if (_jumpMemory > 0) StartJump();
             else if (_slideMemory > 0) StartSlide();
         }
@@ -308,6 +335,23 @@ namespace Runner.Rules
                 }
                 _rowCursor++;
             }
+        }
+
+        private void WatchAttack()
+        {
+            Row row = Course[_rowCursor];
+            if (!UnderAttack)
+            {
+                if (!row.Attack || row.Cleared || Gliding) return;
+                UnderAttack = _attackClean = true;
+                Events |= StepEvents.AttackStarted;
+                return;
+            }
+            if (row.Attack || row.Kind == RowKind.Corner) return;
+            UnderAttack = false;
+            if (!_attackClean) return;
+            Events |= StepEvents.AttackSurvived;
+            AddCharge(_s.AttackCharge);
         }
 
         private Row NextRowIfCorner()
@@ -506,7 +550,9 @@ namespace Runner.Rules
         private void Stumble(Row row, int slot, int laneAfter)
         {
             Events |= StepEvents.Stumbled;
+            _attackClean = false;
             TargetLane = laneAfter;
+            _laneMemory = 0;
             _hitRow = row.Index;
             _hitSlot = slot;
             if (Charge > _s.FullCharge)
@@ -534,7 +580,8 @@ namespace Runner.Rules
                     StepNumber, _pos, _side, TargetLane, _jumpTick, _slideTick, _jumpMemory, _slideMemory,
                     _turnMemory, _stepsPastEdge, _rowCursor, _forgivenGap, _hitRow, _hitSlot, StumbleStepsLeft, TurnReady ? 1 : 0, (int)End,
                     Charge, BonusMetres, _glideTick, _glides, _turnedForPlayer ? 1 : 0,
-                    _perfectCorner, _slideBegan
+                    _perfectCorner, _slideBegan, _laneMemory, _laneMemoryWay,
+                    UnderAttack ? 1 : 0, _attackClean ? 1 : 0
                 };
                 for (int i = 0; i < parts.Length; i++) h = (h ^ (ulong)parts[i]) * 1099511628211UL;
                 return h;

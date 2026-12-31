@@ -211,8 +211,18 @@ def save(name, x, music=False):
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', path, '-c:a', 'libvorbis', '-q:a', '6', '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:a', '+bitexact', path[:-4] + '.ogg'], check=True)
         os.remove(path)
 
+def thunder():
+    """A strike close by: a dry tearing crack, then a short roll."""
+    d = 1.3; t = secs(d); n = len(t); own = np.random.default_rng(77); hiss = own.uniform(-1, 1, n)
+    tear = high(hiss, 1600) * np.exp(-t * 26) * (0.55 + 0.45 * np.sign(np.sin(2 * np.pi * 61 * t + 3 * np.sin(2 * np.pi * 23 * t))))
+    snap_ = band(own.uniform(-1, 1, n), 500, 5200) * np.exp(-t * 60)
+    roll = low(own.uniform(-1, 1, n), 210) * np.exp(-t * 3.6) * (0.6 + 0.4 * np.sin(2 * np.pi * 6.5 * t + 1.1) ** 2) * np.minimum(t * 30, 1)
+    boom = np.sin(sweep(95, 34, d, 0.35)) * np.exp(-t * 7)
+    return fade(norm(tear * 0.9 + snap_ * 1.1 + roll * 5.0 + boom * 0.9, 0.9), 0.001, 0.15)
+
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
+    if sys.argv[1:] == ['thunder']: save('thunder', thunder()); sys.exit()
     layers = {'music': main_layer(), 'music-chase': chase_layer(), 'music-glide': glide_layer()}
     # One loudness for all three, so they mix well: together they must not clip.
     for name, target in (('music', 0.115), ('music-chase', 0.095), ('music-glide', 0.085)):
@@ -221,4 +231,5 @@ if __name__ == '__main__':
         save(name, x, True)
     print('all layers together peak %.2f' % np.abs(sum(layers.values())).max())
     for name, x in sounds().items(): save(name, x)
+    save('thunder', thunder())
     print(len(os.listdir(OUT)), 'files,', sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT)) // 1024, 'KB')
