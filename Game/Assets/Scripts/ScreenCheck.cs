@@ -136,6 +136,8 @@ namespace Runner.Game
             yield return Ending("16-gap-fall", FindEnding(RunEnd.FellInGap));
             yield return Ending("17-missed-turn", FindEnding(RunEnd.MissedTurn));
 
+            NothingUnseen();
+
             Play(normal);
             for (int i = 0; i < 300; i++) MoveOn(normal);
             OnApplicationPause(true);
@@ -422,8 +424,42 @@ namespace Runner.Game
                 yield return Ahead("p-danger-" + place + "-late", scene, r => r.Danger == own && !r.Attack, 0.8f);
                 if (place == 1) { yield return Ahead("p-danger-1-low", scene, r => r.Danger == own && r.Hazards[0] == Hazard.Low, 0.7f); yield return Ahead("p-danger-1-high", scene, r => r.Danger == own && r.Hazards[0] == Hazard.High, 0.7f); }
             }
+            var both = new Scene { Seed = 101 };
+            Play(both);
+            yield return Ahead("p-lightning-beside", both, r => r.Danger == Danger.Strike && !r.Attack && r.Hazards[0] == Hazard.Block && (r.Hazards[1] == Hazard.Low || r.Hazards[1] == Hazard.High), 0.55f);
+            NothingUnseen();
             File.WriteAllText(Path.Combine(_folder, "places.txt"), _report.ToString());
             Application.Quit();
+        }
+
+        /// <summary>Plays through every place and looks half a second ahead: whatever can hit you must be there to see.</summary>
+        private void NothingUnseen()
+        {
+            int rows = 0, mixed = 0, unseen = 0;
+            string first = null;
+            for (ulong seed = 101; seed <= 104; seed++)
+            {
+                var scene = new Scene { Seed = seed };
+                Play(scene);
+                int last = -1;
+                for (int i = 0; i < 20000 && _run.End == RunEnd.None && _run.Metres < 4100; i++)
+                {
+                    MoveOn(scene);
+                    Row row = _run.Course[_run.NextRowIndex];
+                    if (row.Index == last || row.Kind != RowKind.Obstacles || row.Cleared || _run.Gliding) continue;
+                    if (row.StartMm - _run.PositionMm > _run.SpeedMmPerSec / 2) continue;
+                    last = row.Index;
+                    rows++;
+                    if (row.Danger == Danger.Strike && (Array.IndexOf(row.Hazards, Hazard.Low) >= 0 || Array.IndexOf(row.Hazards, Hazard.High) >= 0)) mixed++;
+                    for (int slot = 0; slot < 3; slot++)
+                    {
+                        if (_courseView.Shows(row, slot)) continue;
+                        unseen++;
+                        if (first == null) first = "; first at " + row.StartMm / 1000 + " m of course " + seed + ", lane " + (slot + 1) + ", " + row.Hazards[slot] + " beside " + row.Danger;
+                    }
+                }
+            }
+            _report.AppendLine((unseen > 0 || rows < 200 || mixed == 0 ? "PROBLEM: " : "") + "unseen obstacles: " + unseen + " in " + rows + " rows, " + mixed + " of them lightning beside something else" + first);
         }
 
         /// <summary>

@@ -565,9 +565,16 @@ namespace Runner.Game
         }
 
         /// <summary>What the runner hit, if that is how the run ended.</summary>
-        private static Danger Hit(Run run) { return run.Course[run.NextRowIndex].Danger; }
+        private Danger Hit(Run run)
+        {
+            Row row = run.Course[run.NextRowIndex];
+            if (row.Danger != Danger.Strike && row.Danger != Danger.Cargo) return row.Danger;
+            // Only the blocked lanes hold the lightning or the cargo; beside them stands something ordinary.
+            int half = _settings.LaneWidthMm / 2, slot = run.SideMm < -half ? 0 : run.SideMm > half ? 2 : 1;
+            return row.Hazards[slot] == Hazard.Low || row.Hazards[slot] == Hazard.High ? Danger.Usual : row.Danger;
+        }
 
-        private static string Reason(Run run)
+        private string Reason(Run run)
         {
             switch (run.End)
             {
@@ -587,7 +594,7 @@ namespace Runner.Game
         }
 
         /// <summary>What the cloud says as it takes its bolt back.</summary>
-        private static string Taunt(Run run)
+        private string Taunt(Run run)
         {
             string[] lines;
             switch (run.End)

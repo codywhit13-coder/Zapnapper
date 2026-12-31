@@ -440,7 +440,14 @@ namespace Runner.Game
             double start = row.StartMm / 1000.0, end = row.EndMm / 1000.0, middle = (start + end) / 2;
             float yaw;
             Vector3 at = _path.At(middle, 0f, true, out yaw);
-            if (row.Danger == Danger.Strike || row.Danger == Danger.Gust) { Dangers.AddBlow(row, at, yaw); return; }
+            if (row.Danger == Danger.Strike || row.Danger == Danger.Gust)
+            {
+                Dangers.AddBlow(row, at, yaw);
+                // Lightning may strike one lane while another has something to jump or slide past.
+                for (int slot = 0; row.Danger == Danger.Strike && slot < 3; slot++)
+                    if (row.Hazards[slot] != Hazard.Block) Obstacle(row, slot);
+                return;
+            }
             if (row.Danger == Danger.Sail)
             {
                 bool low = row.Hazards[0] == Hazard.Low;
@@ -480,6 +487,24 @@ namespace Runner.Game
                     Put(_models.Block, middle, side, 0f, new Vector3(1.03f, 1f, seen), end, row, 0f, hazard); break;
             }
         }
+
+#if UNITY_STANDALONE || UNITY_EDITOR
+        /// <summary>For the PC check: is what can hit you in this lane really drawn there?</summary>
+        public bool Shows(Row row, int slot)
+        {
+            Hazard hazard = row.Hazards[slot];
+            if (hazard == Hazard.None || Dangers.Shows(row, slot)) return true;
+            float yaw;
+            Vector3 at = _path.At((row.StartMm + row.LengthsMm[slot] / 2) / 1000.0, (slot - 1) * _lane, true, out yaw);
+            foreach (Piece piece in _pieces)
+            {
+                if (piece.Hazard != row || piece.Kind != hazard || !piece.Box.activeInHierarchy) continue;
+                Vector3 off = piece.Box.transform.localPosition - at;
+                if (off.x * off.x + off.z * off.z < 0.25f) return true;
+            }
+            return false;
+        }
+#endif
 
         private void CornerPlatform(Row corner)
         {

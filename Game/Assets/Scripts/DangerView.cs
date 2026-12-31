@@ -71,6 +71,17 @@ namespace Runner.Game
             _movers.Add(new Mover { Row = row, Box = crate, Balloon = balloon, Rest = rest, Away = away, Yaw = yaw });
         }
 
+#if UNITY_STANDALONE || UNITY_EDITOR
+        /// <summary>For the PC check: does lightning, or a sail, stand for what is in this lane?</summary>
+        public bool Shows(Row row, int slot)
+        {
+            // Lightning is the only danger in a struck lane. Anything to jump or slide past needs a shape of its own.
+            foreach (Blow b in _blows) if (b.Row == row) return row.Danger == Danger.Gust || row.Hazards[slot] == Hazard.Block;
+            foreach (Mover m in _movers) if (m.Row == row && m.Balloon == null) return true;
+            return false;
+        }
+#endif
+
         public void Animate(double runnerMetres, float time, float dt)
         {
             float pace = Mathf.Max(Speed, 1f);
