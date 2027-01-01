@@ -17,7 +17,7 @@ namespace Runner.Game
         private const float StepTime = 1f / Settings.StepsPerSecond;
         private const float TapDelayAfterEnd = 0.25f;
         private const float WordsDelayAfterEnd = 1.0f;      // lets the ending play before words cover it
-        private const string CloudName = "The Cloud";   // becomes a player's name once there is a leaderboard
+        private const string PlainCloud = "The Cloud";
 
         private Settings _settings;
         private SwipeReader _swipes;
@@ -42,6 +42,9 @@ namespace Runner.Game
         private string _endWords;       // waiting to be shown, or null
         private bool _endGift;          // they tell of something new in the stash
         private Bests _bests;
+        private Online _online;
+        private string _cloudName = PlainCloud;     // on the weekly course the name of the player ranked just below; only for show
+        private int _toldRank;          // the state of the ranks that the end card has shown
         private Shapes _shapes;
         private Goals _goals;
         private Lesson _lesson;         // the lesson this run began with, or null
@@ -77,6 +80,9 @@ namespace Runner.Game
             _swipes = new SwipeReader();
             bool remember = Array.IndexOf(Environment.GetCommandLineArgs(), "-check") < 0;
             _bests = new Bests(_settings, remember);
+            string address = Resources.Load<TextAsset>("Server").text;
+            AdjustServer(ref address);
+            _online = new Online(_settings, remember, address, () => _clock());
             _goals = new Goals(remember);
             if (!remember) Looks.Forget();
 
@@ -102,7 +108,7 @@ namespace Runner.Game
             _runnerView = new RunnerView(shapes, _path, _settings, view, transform, _effects);
             Phone.Prepare();
             _sounds = new Sounds(transform, view);
-            _hud = new Hud(transform);
+            _hud = new Hud(transform, _online);
             _hud.Changed = _sounds.Click;
             _hud.Switched = Switch;
             _hud.Paused = Pause;
@@ -121,6 +127,7 @@ namespace Runner.Game
         // Filled in by ScreenCheck.cs on a PC; on an iPhone these do nothing.
         partial void StartCheck();
         partial void AdjustSafeArea(ref Rect area);
+        partial void AdjustServer(ref string address);
 
         /// <summary>Keeps the words clear of the notch, Dynamic Island and home bar.</summary>
         private void FitHud()
@@ -161,12 +168,16 @@ namespace Runner.Game
 
         private bool Practising { get { return _week == Practice; } }
 
+        /// <summary>The time, set right by the server's clock once it has been heard from.</summary>
+        private long Now { get { return _clock() + _online.ClockError; } }
+
         /// <summary>The first screen, set on this week's course.</summary>
         private void ShowTitle()
         {
-            _week = Weekly.WeekAt(_clock());
-            Prepare(Weekly.Seed(_week), true);
+            _week = Weekly.WeekAt(Now);
+            Prepare(_online.SeedOf(_week), true);
             _state = State.Title;
+            _online.Refresh();
             _goals.Renew();
             _hud.ShowGoals(_goals);
             _hud.ShowTitle(_settings.GameName.ToUpperInvariant());
@@ -177,11 +188,11 @@ namespace Runner.Game
         /// <summary>Keeps the title's best run and time left up to date, also when the phone slept over the change.</summary>
         private void TellWeek()
         {
-            long now = _clock(), minute = now / 60000;
+            long now = Now, minute = now / 60000;
             if (minute == _minuteShown) return;
             _minuteShown = minute;
             long week = Weekly.WeekAt(now);
-            _hud.Week(_bests.Week(week), TimeLeft(Weekly.StartsAt(week + 1) - now));
+            _hud.Week(_bests.Week(week, _online.SeedOf(week)), TimeLeft(Weekly.StartsAt(week + 1) - now));
         }
 
         /// <summary>Rounded down, so nobody is promised more time than there is.</summary>
@@ -196,12 +207,14 @@ namespace Runner.Game
         /// <summary>A run on this week's course. The week is read again each time, so Monday's course starts at once.</summary>
         private void StartWeekly(bool fromTitle)
         {
-            long week = Weekly.WeekAt(_clock());
-            // The title already stands on this week's course, unless the week has just changed.
-            if (!fromTitle || week != _week) Prepare(Weekly.Seed(week), fromTitle);
+            long week = Weekly.WeekAt(Now);
+            ulong seed = _online.SeedOf(week);
+            // The title already stands on this week's course, unless it has just changed.
+            if (!fromTitle || week != _week || _run.Seed != seed) Prepare(seed, fromTitle);
             _week = week;
             StartRunning();
-            _hud.Pop(_bests.Week(week) == 0 ? "New weekly course!" : "Weekly course", 1.5f);
+            _hud.Pop(_online.On && !_online.Knows(week) ? _online.Outdated ? "Old version: not ranked" : "Offline: not ranked" : _online.Below != null ? _online.Below + " is after you!"
+                : _bests.Week(week, seed) == 0 ? "New weekly course!" : "Weekly course", 1.5f);
         }
 
         private void StartPractice(bool fromTitle)
@@ -216,7 +229,7 @@ namespace Runner.Game
         private void StartLesson(bool fromTitle)
         {
             _sounds.Pause(false);
-            _week = Weekly.WeekAt(_clock());
+            _week = Weekly.WeekAt(Now);
             Prepare(NewSeed(), fromTitle, new Lesson(_settings));
             StartRunning();
         }
@@ -282,11 +295,12 @@ namespace Runner.Game
             _hud.ShowRun(_lesson != null);
             _courseView.Posing = false;
             _goals.Renew();
+            _cloudName = Practising || _lesson != null || _online.Below == null ? PlainCloud : _online.Below;
             _reachedBefore = _goals.Reached;
-            _toBeat = _lesson != null ? 0 : Practising ? _bests.Practice : _bests.Week(_week);
+            _toBeat = _lesson != null ? 0 : Practising ? _bests.Practice : _bests.Week(_week, _run.Seed);
             _beaten = _passedBest = _resting = false;
             _place = 0;
-            _courseView.MarkBest(Practising || _lesson != null ? 0 : _bests.WeekPlace(_week));
+            _courseView.MarkBest(Practising || _lesson != null ? 0 : _bests.WeekPlace(_week, _run.Seed));
             _hud.Charge(0f);
             _state = State.Running;
         }
@@ -313,7 +327,12 @@ namespace Runner.Game
         /// <summary>Lessons and simulated players win nothing.</summary>
         private bool Counting { get { return _pilot == null && _lesson == null; } }
 
-        private bool SaveBest() { return Practising ? _bests.TryPractice(_run.Score) : _bests.TryWeek(_week, _run.Score, _run.Metres); }
+        private bool SaveBest()
+        {
+            if (Practising) return _bests.TryPractice(_run.Score);
+            _online.RunOver(_week, _run, _settings);
+            return _bests.TryWeek(_week, _run.Seed, _run.Score, _run.Metres);
+        }
 
         private void Resume()
         {
@@ -338,6 +357,7 @@ namespace Runner.Game
         private void Update()
         {
             FitHud();
+            _online.Tick();
             _swipes.Read();
             MeasureFrames();
             Advance(EvenTime(Time.unscaledDeltaTime));
@@ -380,7 +400,11 @@ namespace Runner.Game
             {
                 case State.Title:
                     _runnerView.DrawTitle(dt);
+                    if (!_online.Knows(Weekly.WeekAt(Now))) _online.Refresh();
+                    // The server has just said which course this week has.
+                    if (_online.On && _run.Seed != _online.SeedOf(Weekly.WeekAt(Now)) && !_hud.RanksOpen && !_hud.StashOpen && !_hud.SettingsOpen) ShowTitle();
                     TellWeek();
+                    Leaf();
                     if (Tapped()) { _sounds.Play("start"); if (Choices.Learned) StartWeekly(true); else StartLesson(true); }
                     break;
                 case State.Paused:
@@ -403,9 +427,14 @@ namespace Runner.Game
                     HearEnding();
                     if (_endWords != null && _sinceEnd > WordsDelayAfterEnd)
                     {
-                        _hud.ShowEnd(_run.Score, Reason(_run), _endGift ? "New in your stash" : CloudName, _endWords, _endGift, BestWords(), _record, Practising ? "Weekly course" : "Practice", _toBeat);
+                        _hud.ShowEnd(_run.Score, Reason(_run), _endGift ? "New in your stash" : _cloudName, _endWords, _endGift, BestWords(), _record, Practising ? "Weekly course" : "Practice", _toBeat);
                         _endWords = null;
+                        _toldRank = -1;
                     }
+                    if (_endWords == null) TellRank();
+                    // The week may change while this card is open, and the next run starts from here.
+                    if (!_online.Knows(Weekly.WeekAt(Now))) _online.Refresh();
+                    Leaf();
                     _runnerView.Draw(_run, 1f, dt);
                     if (_sinceEnd > TapDelayAfterEnd && Tapped())
                     {
@@ -413,6 +442,23 @@ namespace Runner.Game
                     }
                     break;
             }
+        }
+
+        /// <summary>A swipe up or down leafs through the ranks.</summary>
+        private void Leaf()
+        {
+            for (int i = 0; i < _swipes.Swipes.Count; i++)
+                if (_swipes.Swipes[i] == Swipe.Up) _hud.Leaf(1); else if (_swipes.Swipes[i] == Swipe.Down) _hud.Leaf(-1);
+        }
+
+        /// <summary>The rank arrives a moment after the end of a run, or not at all.</summary>
+        private void TellRank()
+        {
+            if (!_online.On || Practising || _lesson != null || !_record || _toldRank == _online.Version) return;
+            _toldRank = _online.Version;
+            if (!_online.Knows(_week)) _hud.EndBest(_online.Outdated ? "New best! Update the game to be ranked." : "New best! Offline, so not ranked.");
+            else if (!_online.SignedIn) _hud.EndBest("New best this week! See Ranks to join.");
+            else if (_online.Score == _run.Score && _online.Rank > 0) _hud.EndBest("New best this week! Rank " + _online.Rank);
         }
 
         /// <summary>Sets how loud each layer of music and the bolt should be right now.</summary>
@@ -523,7 +569,7 @@ namespace Runner.Game
         {
             if (_lesson != null) return "Now try this week's course!";
             if (Practising) return _record ? "New practice best!" : "Practice best: " + _bests.Practice + " m";
-            return _record ? "New best this week!" : "Best this week: " + _bests.Week(_week) + " m";
+            return _record ? "New best this week!" : "Best this week: " + _bests.Week(_week, _run.Seed) + " m";
         }
 
         /// <summary>Tells the player when they pass where their best run ended, and when they beat it.</summary>
@@ -536,7 +582,7 @@ namespace Runner.Game
                 _hud.Pop("New best!", 1.2f);
                 _sounds.Play("perfect", 0.8f);
             }
-            else if (!Practising && !_passedBest && _run.Metres > _bests.WeekPlace(_week))
+            else if (!Practising && !_passedBest && _run.Metres > _bests.WeekPlace(_week, _run.Seed))
             {
                 _passedBest = true;
                 _hud.Pop("Your best ended here", 1.2f);
@@ -589,7 +635,7 @@ namespace Runner.Game
                     }
                 case RunEnd.FellInGap: return "Missed the jump.";
                 case RunEnd.MissedTurn: return "Missed the turn.";
-                default: return "Two stumbles. The cloud caught you.";
+                default: return "Two stumbles. " + _cloudName + " caught you.";
             }
         }
 

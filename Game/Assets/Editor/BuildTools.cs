@@ -23,7 +23,10 @@ public static class BuildTools
     public static void BuildWindows()
     {
         Prepare();
-        Build(BuildTarget.StandaloneWindows64, "Builds/Windows/Game.exe");
+        // Only the PC build may talk to the test server on this PC, which has no certificate.
+        PlayerSettings.insecureHttpOption = InsecureHttpOption.AlwaysAllowed;
+        try { Build(BuildTarget.StandaloneWindows64, "Builds/Windows/Game.exe"); }
+        finally { PlayerSettings.insecureHttpOption = InsecureHttpOption.NotAllowed; AssetDatabase.SaveAssets(); }
     }
 
     /// <summary>Applies names and device options, and makes sure there is a scene to build.

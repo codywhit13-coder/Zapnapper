@@ -10,7 +10,7 @@ namespace Runner.Game
     /// electric edges. Pale blue is the thief's own electricity, gold is a reward, violet is the cloud.
     /// Sizes are in units of which the screen is at least 1000 wide, so about 2.5 to a point on an iPhone.
     /// </summary>
-    public sealed class Hud
+    public sealed partial class Hud
     {
         private const float Wide = 1000f, Edge = 24f;
         private const float TapHigh = 112f, CallHigh = 128f;            // a thumb needs 44 points: 109 on most iPhones
@@ -111,8 +111,10 @@ namespace Runner.Game
             public Image Glow;
         }
 
-        public Hud(Transform root)
+        /// <summary>With a server there are ranks to show; without one, nothing hints at them.</summary>
+        public Hud(Transform root, Online online)
         {
+            _online = online.On ? online : null;
             var go = new GameObject("Hud");
             go.transform.SetParent(root, false);
             var canvas = go.AddComponent<Canvas>();
@@ -204,10 +206,12 @@ namespace Runner.Game
             RectTransform goals = Glass(low, Edge, 0f, Wide - 2f * Edge, 232f, 0.94f, Cyan, Cyan, 0.4f);
             _titleGoals = GoalRows(goals, 34f, 16f, Wide - 2f * Edge - 68f);
             Call run = Calling(low, "Tap to run", Edge, 254f, Wide - 2f * Edge);
-            float third = (Wide - 2f * Edge - 2f * 16f) / 3f;
+            int across = _online != null ? 4 : 3;
+            float third = (Wide - 2f * Edge - (across - 1) * 16f) / across;
             _titleSwitch = Button(low, "Practice", Edge, 402f, third, TapHigh, out words);
-            _titleStash = Button(low, "Stash", Edge + third + 16f, 402f, third, TapHigh, out words);
-            _titleSettings = Button(low, "Settings", Edge + 2f * (third + 16f), 402f, third, TapHigh, out words);
+            if (_online != null) _titleRanks = Button(low, "Ranks", Edge + third + 16f, 402f, third, TapHigh, out words);
+            _titleStash = Button(low, "Stash", Edge + (across - 2) * (third + 16f), 402f, third, TapHigh, out words);
+            _titleSettings = Button(low, "Settings", Edge + (across - 1) * (third + 16f), 402f, third, TapHigh, out words);
             Moves(low, 538f);
 
             // The end of a run: how it ended, how far, how close to the best, and the cloud's last word.
@@ -242,8 +246,10 @@ namespace Runner.Game
             third = (inner - 2f * 16f) / 3f;
             _endSwitch = Button(end, "Practice", 40f, 686f - 2f, third, TapHigh - 6f, out _endSwitchWords);
             _endHome = Button(end, "Home", 40f + third + 16f, 686f - 2f, third, TapHigh - 6f, out words);
-            _endSettings = Button(end, "Settings", 40f + 2f * (third + 16f), 686f - 2f, third, TapHigh - 6f, out words);
-            foreach (RectTransform one in new[] { _endSwitch, _endHome, _endSettings }) one.GetComponentInChildren<Text>().fontSize = 40;     // "Weekly course" is long
+            // With ranks to look at, the settings are one tap further away, behind Home.
+            RectTransform last = Button(end, _online != null ? "Ranks" : "Settings", 40f + 2f * (third + 16f), 686f - 2f, third, TapHigh - 6f, out words);
+            if (_online != null) _endRanks = last; else _endSettings = last;
+            foreach (RectTransform one in new[] { _endSwitch, _endHome, last }) one.GetComponentInChildren<Text>().fontSize = 40;     // "Weekly course" is long
             _endGoals = GoalRows(Glass(_endCard, Edge, 10f, Wide - 2f * Edge, 232f, 0.94f, Cyan, Cyan, 0.4f), 34f, 16f, Wide - 2f * Edge - 68f);
 
             _pauseCard = Stretch(_middle, "Pause");
@@ -329,6 +335,7 @@ namespace Runner.Game
             _readout.rectTransform.offsetMax = new Vector2(0f, 32f);
             _readout.color = new Color(1f, 1f, 1f, 0.45f);
             _calls = new[] { run, again, back };
+            if (_online != null) MakeBoard();
             RingWorth(0);
             Show(null);
         }
@@ -686,6 +693,7 @@ namespace Runner.Game
             _pauseCard.gameObject.SetActive(card == _pauseCard);
             _settingsCard.gameObject.SetActive(false);
             _stashCard.gameObject.SetActive(false);
+            if (BoardOpen || AccountOpen) { _boardCard.gameObject.SetActive(false); _accountCard.gameObject.SetActive(false); Phone.AppleButton(UnityEngine.Rect.zero); }
             _pauseButton.gameObject.SetActive(card == null);
             _skipButton.gameObject.SetActive(card == null && _lesson);
             _hint.gameObject.SetActive(card == null && _hinting);
@@ -705,6 +713,7 @@ namespace Runner.Game
         /// <summary>The title's line about this week: the best run so far (0 = none) and how long the course stays.</summary>
         public void Week(int best, string left)
         {
+            _timeLeft = left;
             _week.text = (best > 0 ? "This week's best " + best + " m" : "This week's course") + "  \u2022  <color=#FFCC5C>New course in " + left + "</color>";
             _weekPill.sizeDelta = new Vector2(Mathf.Min(_week.preferredWidth + 64f, Wide - 2f * Edge), _weekPill.sizeDelta.y);
         }
@@ -916,12 +925,14 @@ namespace Runner.Game
                 return true;
             }
             if (StashOpen) return TapStash(at);
+            if (BoardOpen || AccountOpen) return TapBoard(at);
             // The second half of a double tap on Close must not start a run.
             if (Time.unscaledTime - _closedAt < 0.35f) return true;
             if (On(_titleSwitch, at) || On(_endSwitch, at)) { Switched(); return true; }
             if (On(_pauseButton, at)) { Paused(); return true; }
             if (On(_skipButton, at)) { Skipped(); return true; }
             if (On(_endHome, at) || On(_pauseHome, at)) { _closedAt = Time.unscaledTime; if (Changed != null) Changed(); GoneHome(); return true; }
+            if (On(_titleRanks, at) || On(_endRanks, at)) { OpenBoard(); if (Changed != null) Changed(); return true; }
             if (On(_titleStash, at)) { OpenStash(); if (Changed != null) Changed(); return true; }
             if (!On(_titleSettings, at) && !On(_endSettings, at) && !On(_pauseSettings, at)) return false;
             OpenSettings();
@@ -958,7 +969,8 @@ namespace Runner.Game
             var shown = new List<RectTransform> { _titleSwitch, _titleStash, _titleSettings, _endSwitch, _endHome, _endSettings, _pauseHome, _pauseSettings, _pauseButton, _skipButton, _lessonButton, _stashClose };
             foreach (Row row in _rows) shown.Add(row.Area);
             foreach (Swatch s in _swatches) shown.Add(s.Area);
-            shown.RemoveAll(b => !b.gameObject.activeInHierarchy);
+            if (_online != null) shown.AddRange(new[] { _titleRanks, _endRanks, _boardSign, _boardName, _boardBad, _boardCheat, _boardBefore, _boardNext, _boardAccount, _boardClose, _accountRename, _accountOut, _accountDelete, _accountClose });
+            shown.RemoveAll(b => b == null || !b.gameObject.activeInHierarchy);
             float unit = _safe.lossyScale.x;
             foreach (RectTransform a in shown)
                 foreach (RectTransform b in shown)
@@ -1008,7 +1020,7 @@ namespace Runner.Game
 
         private static bool On(RectTransform area, Vector2 at, float spare = 24f)
         {
-            if (!area.gameObject.activeInHierarchy) return false;
+            if (area == null || !area.gameObject.activeInHierarchy) return false;
             // A little larger than it looks, for thumbs.
             Vector2 local;
             RectTransformUtility.ScreenPointToLocalPointInRectangle(area, at, null, out local);
@@ -1100,6 +1112,7 @@ namespace Runner.Game
         public void Animate(float dt)
         {
             _time += dt;
+            WatchBoard();
             // All light here swells and fades about once a second, and stays still with Reduced motion.
             bool calm = Choices.Calm;
             float swell = calm ? 0.7f : 0.5f + 0.5f * Mathf.Sin(_time * 5.4f);

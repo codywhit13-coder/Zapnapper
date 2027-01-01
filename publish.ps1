@@ -1,10 +1,10 @@
 # Sends the latest saved version to the PUBLIC GitHub copy.
-# HANDOFF.md (private notes) and the real email address are left out.
+# HANDOFF.md (private notes), the server's code and the real email address are left out.
 # Never push "main" itself: its history contains both.
 # -Branch storm-look sends that working branch, cleaned the same way, to a public branch of the same name.
 param([string]$Message = 'Update', [string]$Branch = 'main')
 $ErrorActionPreference = 'Stop'
-$private = @('HANDOFF.md')
+$private = @('HANDOFF.md', 'Server')
 $name = 'codywhit13-coder'
 $email = '266902069+codywhit13-coder@users.noreply.github.com'
 Set-Location $PSScriptRoot
@@ -16,7 +16,7 @@ if ($LASTEXITCODE -ne 0) { "STOPPED: there is no branch called $Branch."; exit 1
 $env:GIT_INDEX_FILE = Join-Path (git rev-parse --absolute-git-dir) 'public-index'
 try {
     git read-tree $Branch
-    foreach ($file in $private) { git rm --cached --quiet --ignore-unmatch -- $file }
+    foreach ($file in $private) { git rm -r --cached --quiet --ignore-unmatch -- $file }
     $tree = git write-tree
 } finally {
     Remove-Item $env:GIT_INDEX_FILE -ErrorAction SilentlyContinue

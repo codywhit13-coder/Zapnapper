@@ -189,6 +189,11 @@ jobs:
           key="$HOME/.appstoreconnect/private_keys/AuthKey_$KEY_ID.p8"
           (umask 077; printf '%s\n' "$KEY_P8" >"$key")
           trap 'rm -f "$key"' EXIT
+          # An unsigned app carries no permissions, so they are added here. The export step keeps them.
+          rights="$PWD/Game/Builds/iOS/Zapnapper.entitlements"
+          if [ -f "$rights" ]; then
+            codesign --force --sign - --entitlements "$rights" "$(ls -d "$RUNNER_TEMP"/Game.xcarchive/Products/Applications/*.app)"
+          fi
           options="$RUNNER_TEMP/export.plist"
           plutil -create xml1 "$options"
           plutil -insert method -string app-store-connect "$options"
@@ -204,6 +209,13 @@ jobs:
             exit 1
           fi
           ipa=$(ls "$RUNNER_TEMP"/out/*.ipa)
+          if [ -f "$rights" ]; then
+            unzip -q "$ipa" -d "$RUNNER_TEMP/look"
+            if ! codesign -d --entitlements - --xml "$RUNNER_TEMP"/look/Payload/*.app 2>/dev/null | grep -q 'com.apple.developer.applesignin'; then
+              echo "::error::The signed app may not use Sign in with Apple. Is it switched on for the app's ID?"
+              exit 1
+            fi
+          fi
           status=0
           xcrun altool --upload-app -t ios -f "$ipa" --apiKey "$KEY_ID" --apiIssuer "$ISSUER" >"$RUNNER_TEMP/upload.log" 2>&1 || status=$?
           if [ $status -ne 0 ] || ! grep -qiE 'no errors uploading|upload succeeded' "$RUNNER_TEMP/upload.log"; then

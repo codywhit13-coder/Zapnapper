@@ -85,6 +85,7 @@ namespace Runner.Game
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-places") >= 0) { yield return PlaceShots(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-new") >= 0) { yield return GoalsAndLooks(); yield return Pausing(); yield return Learning(); File.WriteAllText(Path.Combine(_folder, "new.txt"), _report.ToString()); Application.Quit(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-film") >= 0) { yield return Film(); yield break; }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-ranks") >= 0) { yield return Array.IndexOf(Environment.GetCommandLineArgs(), "-trouble") >= 0 ? Trouble() : Ranks(); File.WriteAllText(Path.Combine(_folder, "ranks.txt"), _report.ToString()); Application.Quit(); yield break; }
 
             var normal = new Scene { Seed = 7 };
             Play(normal);
@@ -690,7 +691,7 @@ namespace Runner.Game
             now = monday + 1000;
             toEnd();
             int first = _run.Score;
-            need(_bests.Week(2999) == first && _bests.Week(3000) == 0, "a run from Sunday was counted for the wrong week");
+            need(_bests.Week(2999, Weekly.Seed(2999)) == first && _bests.Week(3000, Weekly.Seed(3000)) == 0, "a run from Sunday was counted for the wrong week");
             StartWeekly(false);
             need(_run.Seed == Weekly.Seed(3000) && _run.Seed != sunday, "Monday did not bring a new course");
             for (int i = 0; i < 30; i++) Advance(Tick);
@@ -712,19 +713,19 @@ namespace Runner.Game
             _pilot = new Pilot(_run, _settings, 0, 0);
             for (int i = 0; i < 2000 && _run.Score <= second; i++) { need(!_beaten, "a best was celebrated too early"); Advance(Tick); }
             Advance(Tick);
-            need(_beaten && _bests.Week(3000) == second, "passing the best was not noticed, or a simulated run was saved");
+            need(_beaten && _bests.Week(3000, Weekly.Seed(3000)) == second, "passing the best was not noticed, or a simulated run was saved");
             yield return Picture("42-new-best");
             // Without the simulated player the rest is a real run, so it counts.
             _pilot = null;
             toEnd();
-            need(_record && _run.Score > second && _bests.Week(3000) == _run.Score, "a new best was not saved");
+            need(_record && _run.Score > second && _bests.Week(3000, Weekly.Seed(3000)) == _run.Score, "a new best was not saved");
             second = _run.Score;
             need(_hud.PressSwitch() && _state == State.Running && Practising, "the Practice button did not start practice");
             ulong random = _run.Seed;
             need(random != Weekly.Seed(3000), "practice ran the weekly course");
             toEnd();
             yield return Picture("35-practice-end");
-            need(_bests.Practice == _run.Score && _bests.Week(3000) == second, "practice was counted for the week");
+            need(_bests.Practice == _run.Score && _bests.Week(3000, Weekly.Seed(3000)) == second, "practice was counted for the week");
             StartPractice(false);
             need(_run.Seed != random, "practice repeated a course");
             toEnd();
@@ -741,6 +742,246 @@ namespace Runner.Game
             _clock = real;
             _report.AppendLine(fault == null ? "weekly: same course all week, new one on Monday, bests kept apart, buttons work" : "PROBLEM: " + fault);
         }
+
+        // ------------------------------------------------------------ the leaderboard, with Server/test/pc-server.mjs
+
+        /// <summary>PC only: "-server http://127.0.0.1:8798" plays against a server on this PC.</summary>
+        partial void AdjustServer(ref string address) { address = Argument("-server") ?? address; }
+
+        /// <summary>Lets real time pass until the server has answered, for at most ten seconds.</summary>
+        private IEnumerator Wait(Func<bool> ready)
+        {
+            float until = Time.realtimeSinceStartup + 10f;
+            while (!ready() && Time.realtimeSinceStartup < until) { _online.Tick(); Advance(Tick); yield return null; }
+        }
+
+        /// <summary>The whole way of a player: look, run, join, be ranked, report someone, change the name, delete the account.</summary>
+        private IEnumerator Ranks()
+        {
+            string fault = null;
+            Action<bool, string> need = (ok, what) => { if (!ok) { if (fault == null) fault = what; _report.AppendLine("PROBLEM: " + what + " (note: " + _online.Note + "; says: " + _hud.BoardSays + ")"); } };
+            Phone.TestPerson = "pc-" + Screen.width + "-" + Screen.height;
+            long week = Weekly.WeekAt(Now);
+            ShowTitle();
+            yield return Wait(() => _online.Knows(week) || _online.Unreachable);
+            yield return Wait(() => _online.Unreachable || _run.Seed == _online.SeedOf(week));
+            yield return Picture("70-title");
+            need(_hud.PressBoard("ranks") && _hud.BoardOpen, "the Ranks button did not open the ranks");
+            if (_online.Unreachable)
+            {
+                yield return Picture("71-offline");
+                need(_hud.PressBoard("close") && !_hud.BoardOpen, "the ranks did not close");
+                StartWeekly(true);
+                need(_run.Seed == Weekly.Seed(week), "there is no course without a connection");
+                yield return Picture("72-offline-run");
+                for (int i = 0; i < 20000 && _run.End == RunEnd.None; i++) Advance(Tick);
+                for (int i = 0; i < 90; i++) Advance(Tick);
+                yield return Picture("73-offline-end");
+                need(!_online.RunWaiting, "a run on a course that is never ranked is waiting to be sent");
+                _report.AppendLine(fault == null ? "ranks without a server: the game stays playable" : "PROBLEM: see above");
+                yield break;
+            }
+            need(_run.Seed == _online.SeedOf(week) && _run.Seed != Weekly.Seed(week), "the title is not on the server's course");
+            yield return Picture("71-signed-out");
+            _hud.PressBoard("close");
+
+            // A run before joining waits on the phone.
+            StartWeekly(true);
+            for (int i = 0; i < 20000 && _run.End == RunEnd.None; i++) Advance(Tick);
+            for (int i = 0; i < 90; i++) Advance(Tick);
+            need(_online.RunWaiting, "a run from before signing in was not kept");
+            int first = _run.Score;
+            yield return Picture("72-end-signed-out");
+            need(_hud.PressBoard("ranks"), "the end card's Ranks button did not work");
+            yield return Picture("73-run-ready");
+            Phone.TestName = "x";
+            need(_hud.PressBoard("sign"), "there is no sign-in button");
+            yield return Wait(() => _online.SignedIn && !_online.Busy);
+            yield return Wait(() => Phone.LastSaid != null && Phone.LastSaid.Contains("too short"));
+            need(Phone.LastSaid != null && Phone.LastSaid.Contains("too short"), "a name that is too short was not asked again");
+            yield return Wait(() => !_online.Busy && _online.Rows != null);
+            need(_online.SignedIn && _online.Name == null, "signing in did not work");
+            yield return Picture("74-no-name");
+            Phone.TestName = Screen.width == 402 ? "WWWWWWWWWWWWWW" : "Storm " + Screen.width;
+            string wanted = Phone.TestName;
+            _hud.PressBoard("name");
+            yield return Wait(() => _online.Name != null);
+            yield return Wait(() => _online.Rank > 0 && !_online.RunWaiting && _online.Rows != null && Array.Exists(_online.Rows, r => r.isMe));
+            need(_online.Name == wanted && _online.Score == first, "the kept run was not ranked: " + _online.Score + " instead of " + first);
+            yield return Picture("75-ranked");
+            if (_hud.PressBoard("next")) yield return Picture("76-next-page");
+            _hud.PressBoard("close");
+
+            // A good run, recorded and sent as a player's own.
+            StartWeekly(false);
+            var pilot = new Pilot(_run, _settings, 0, 0);
+            _pilot = pilot;
+            for (int i = 0; i < 20000 && _run.End == RunEnd.None && _run.Metres < Screen.width * 4 - 700; i++) Advance(Tick);
+            _pilot = null;
+            for (int i = 0; i < 20000 && _run.End == RunEnd.None; i++) Advance(Tick);
+            for (int i = 0; i < 90; i++) Advance(Tick);
+            int second = _run.Score;
+            yield return Wait(() => _online.Score == second && !_online.RunWaiting);
+            yield return Wait(() => _online.Below != null);
+            need(_online.Score == second, "the server counted " + _online.Score + " for a run of " + second);
+            need(_online.Below != null, "nobody is ranked below");
+            yield return Picture("77-end-ranked");
+            StartWeekly(false);
+            need(_cloudName == _online.Below, "the cloud does not wear the name");
+            for (int i = 0; i < 40; i++) Advance(Tick);
+            yield return Picture("78-cloud-named");
+            // Given up while paused: it counts as far as it came, unless that is less.
+            GiveUpNow();
+            yield return Wait(() => !_online.RunWaiting);
+            need(_online.Score == second, "a shorter run replaced the best one");
+
+            ShowTitle();
+            _hud.PressBoard("ranks");
+            yield return Wait(() => !_online.Busy);
+            int other = Array.FindIndex(_online.Rows, r => !r.isMe);
+            string reported = _online.Rows[other].name;
+            need(_hud.PressBoard("row" + (other + 1)), "a row cannot be tapped");
+            yield return Picture("79-report");
+            need(_hud.PressBoard("bad"), "there is no report button");
+            yield return Wait(() => !_online.Busy && _online.Rows[other].name != reported);
+            need(_online.Rows[other].name != reported, "a reported name is still shown to who reported it");
+            yield return Picture("80-reported");
+            need(_hud.PressBoard("account"), "there is no Account button");
+            yield return Picture("81-account");
+            Phone.TestName = "Fuck you";
+            _hud.PressBoard("rename");
+            Phone.LastSaid = null;
+            yield return Wait(() => Phone.LastSaid != null || !_online.Busy && _online.Note != null);
+            need(_online.Name == wanted, "a rude name was taken");
+            yield return Wait(() => !_online.Busy);
+            _hud.PressBoard("delete");
+            yield return Picture("82-delete-sure");
+            need(_online.SignedIn, "one tap deleted the account");
+            _hud.PressBoard("delete");
+            need(_online.SignedIn, "a double tap deleted the account");
+            _hud.PressBoard("delete");
+            _hud.PressBoard("out");
+            yield return Wait(() => !_online.SignedIn && !_online.Busy);
+            yield return Wait(() => !Array.Exists(_online.Rows, r => r.name == wanted));
+            need(!_online.SignedIn && !Array.Exists(_online.Rows, r => r.name == wanted), "the account was not deleted");
+            yield return Picture("83-deleted");
+            _hud.PressBoard("close");
+            _report.AppendLine(fault == null ? "ranks: kept run, sign-in, names, rank, report and deletion work; server's score " + second + " = the game's" : "PROBLEM: see above");
+        }
+
+        /// <summary>Tells the server on this PC to be slow, to fail, or to move its clock.</summary>
+        private IEnumerator Server(string order)
+        {
+            using (var request = UnityEngine.Networking.UnityWebRequest.Get(Argument("-server") + "/test?" + order)) yield return request.SendWebRequest();
+        }
+
+        /// <summary>A bad connection, two people on one phone, and Monday arriving at the worst moments. Needs a server of its own.</summary>
+        private IEnumerator Trouble()
+        {
+            string fault = null;
+            Action<bool, string> need = (ok, what) => { if (!ok) { fault = what; _report.AppendLine("PROBLEM: " + what + " (note: " + _online.Note + "; score " + _online.Score + "; run waiting " + _online.RunWaiting + ")"); } };
+            Action<int> run = metres =>
+            {
+                _pilot = new Pilot(_run, _settings, 0, 0);
+                for (int i = 0; i < 20000 && _run.End == RunEnd.None && _run.Metres < metres; i++) Advance(Tick);
+                _pilot = null;
+            };
+            Action toEnd = () => { for (int i = 0; i < 20000 && _run.End == RunEnd.None; i++) Advance(Tick); for (int i = 0; i < 90; i++) Advance(Tick); };
+            Func<string, string, IEnumerator> join = Join;
+            long week = Weekly.WeekAt(Now), skipped = 0;
+            var real = _clock;
+            _clock = () => real() + skipped;
+            ShowTitle();
+            yield return Wait(() => _online.Knows(week) && _run.Seed == _online.SeedOf(week));
+            yield return join("ann", "Ann");
+            need(_online.Name == "Ann", "Ann could not join");
+
+            // The server is away when Ann's run ends, and her game is opened again.
+            yield return Server("down=1");
+            StartWeekly(false); run(300); toEnd();
+            int score = _run.Score;
+            yield return Wait(() => _online.Note != null || !_online.Busy);
+            for (int i = 0; i < 20; i++) { _online.Tick(); Advance(Tick); yield return null; }
+            need(_online.RunWaiting && _online.Score != score, "a run was given up because the server was away");
+            _online.LikeReopened();
+            yield return Server("down=0");
+            _online.HurryUp();
+            yield return Wait(() => _online.Score == score && !_online.RunWaiting);
+            need(_online.Score == score, "a waiting run was not sent once the server was back");
+
+            // Ann makes a better run without a connection and signs out. Bob joins on the same phone.
+            yield return Server("down=1");
+            StartWeekly(false); run(700); toEnd();
+            need(_online.RunWaiting, "Ann's better run is not waiting");
+            yield return Wait(() => !_online.Busy);
+            _online.SignOut();
+            yield return Wait(() => !_online.Busy);
+            yield return Server("down=0");
+            yield return join("bob", "Bob");
+            need(_online.Name == "Bob" && _online.Score == 0 && !_online.RunWaiting, "Bob got Ann's run");
+
+            // Bob leaves the ranks while a slow server still thinks about his bad name.
+            yield return Server("slow=700");
+            ShowTitle();
+            _hud.PressBoard("ranks");
+            yield return Wait(() => !_online.Busy);
+            _online.LikeReopened(); _online.SignOut();
+            yield return Wait(() => !_online.Busy);
+            Phone.TestPerson = "cat"; Phone.LastSaid = null;
+            _online.SignIn(); _online.Tick();
+            need(_online.Busy, "a sign-in under way does not count as busy");
+            _hud.PressBoard("close");
+            StartWeekly(true);
+            yield return Wait(() => _online.SignedIn && !_online.Busy);
+            for (int i = 0; i < 10; i++) { _online.Tick(); yield return null; }
+            need(_online.SignedIn && Phone.LastSaid == null, "the question for a name opened over a run");
+            yield return Server("slow=0");
+            yield return join("cat", "Cat");
+            need(_online.Name == "Cat", "Cat could not pick a name later");
+
+            // Monday comes in the middle of a run: it still counts for the old week.
+            StartWeekly(false); run(400);
+            ulong old = _run.Seed;
+            skipped = Weekly.StartsAt(week + 1) + 60000 - real();
+            yield return Server("skip=" + skipped);
+            _online.Refresh(true);
+            yield return Wait(() => _online.Knows(week + 1));
+            toEnd();
+            need(_run.Seed == old && _online.RunWaiting, "a run that was under way on Monday was thrown away");
+            yield return Wait(() => !_online.RunWaiting);
+            need(!_online.RunWaiting && _online.Note == null, "the server did not take the run from before Monday");
+            StartWeekly(false);
+            need(_run.Seed != old && _run.Seed == _online.SeedOf(week + 1) && _run.Seed != Weekly.Seed(week + 1), "the next run is not on Monday's course");
+            toEnd();
+            score = _run.Score;
+            yield return Wait(() => _online.Score == score);
+            need(_online.Score == score, "the first run of the new week was not ranked");
+
+            // And once more while the end card is open.
+            yield return Wait(() => _online.Idle);
+            skipped += Weekly.WeekMs;
+            yield return Server("skip=" + skipped);
+            _online.HurryUp();
+            yield return Wait(() => _online.Knows(week + 2));
+            StartWeekly(false);
+            need(_online.Knows(week + 2) && _run.Seed == _online.SeedOf(week + 2), "Run again after Monday is not ranked");
+            _clock = real;
+            _report.AppendLine(fault == null ? "ranks in trouble: lost connection, two people on one phone and Monday mid-run all end well" : "PROBLEM: see above");
+        }
+
+        private IEnumerator Join(string person, string name)
+        {
+            ShowTitle();
+            Phone.TestPerson = person;
+            Phone.TestName = name;
+            _hud.PressBoard("ranks");
+            if (!_online.SignedIn) _hud.PressBoard("sign"); else _hud.PressBoard("name");
+            yield return Wait(() => _online.Name != null && !_online.Busy);
+            yield return Wait(() => _online.Rows != null);
+            _hud.PressBoard("close");
+        }
+
+        private void GiveUpNow() { Pause(); _hud.Press("home"); for (int i = 0; i < 5; i++) Advance(Tick); }
 
         /// <summary>Goals on the title and at the end of a run, the stash, and every look that can be worn.</summary>
         private IEnumerator GoalsAndLooks()
